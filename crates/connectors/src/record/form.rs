@@ -82,6 +82,8 @@ enum EntryForm {
         session: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         stopped: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        no_model: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<JobLimit>,
         #[serde(default, skip_serializing_if = "ResultFilesForm::is_empty")]
@@ -425,10 +427,12 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 SubSessionOutcome::Finished(text) => OutcomeForm::Ok(text.clone()),
                 SubSessionOutcome::Failed(text)
                 | SubSessionOutcome::Stopped(text)
+                | SubSessionOutcome::NoModel(text)
                 | SubSessionOutcome::Limited { why: text, .. } => OutcomeForm::Failed(text.clone()),
             },
             session: session.clone(),
             stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
+            no_model: matches!(outcome, SubSessionOutcome::NoModel(_)),
             limit: JobLimit::of(outcome),
             files: ResultFilesForm::of(files),
             ran: ran.as_ref().map(JobRan::of),
@@ -726,6 +730,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             result,
             session,
             stopped,
+            no_model,
             limit,
             files,
             ran,
@@ -734,6 +739,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             outcome: match result {
                 OutcomeForm::Ok(text) => SubSessionOutcome::Finished(text),
                 OutcomeForm::Failed(text) if stopped => SubSessionOutcome::Stopped(text),
+                OutcomeForm::Failed(text) if no_model => SubSessionOutcome::NoModel(text),
                 OutcomeForm::Failed(text) => JobLimit::ended(limit, text),
             },
             session,

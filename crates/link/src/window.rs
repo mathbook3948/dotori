@@ -1328,13 +1328,16 @@ pub struct RanOutput {
 }
 
 /// How a job dotori handed to a sub-session ended: when, whether it finished, whether it was
-/// stopped on request before it finished, and the usage limit that ended it, if one did.
+/// stopped on request before it finished, whether its agent did not have the model the owner
+/// chose, and the usage limit that ended it, if one did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobEnd {
     pub at: i64,
     pub finished: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_model: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<JobLimit>,
 }

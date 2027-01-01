@@ -81,6 +81,7 @@ use crate::settings::Asked;
 use crate::worded::outcome::ran_face;
 use kept::CHANGED;
 use kept::MAY_HAVE_RUN;
+use kept::NOT_ASKED;
 use kept::NOT_WRITTEN;
 use kept::RENAMED;
 use kept::Turn;
@@ -883,7 +884,13 @@ impl Asking {
             }
         };
         Box::pin(async move {
+            let still = self.still().await;
+            let Some(_turns) = self.turns_here().await else {
+                locked(&self.waiting).remove(&id);
+                return Err(ToolError::new(String::from(NOT_ASKED)));
+            };
             self.show_once(origin, topic, id, tool, input).await;
+            drop(still);
             Ok(if joins { joined() } else { waiting() })
         })
     }
@@ -955,7 +962,9 @@ impl Asking {
             wait,
         };
         Box::pin(async move {
+            let still = self.still().await;
             self.show_once(origin, topic, id, tool, input).await;
+            drop(still);
             let ok = answered.await.ok();
             drop(pending);
             ok
@@ -994,7 +1003,6 @@ impl Asking {
         tool: String,
         input: String,
     ) {
-        let still = self.still().await;
         let first = locked(&self.waiting).get_mut(&id).and_then(|card| {
             (!std::mem::replace(&mut card.shown, true)).then(|| card.asked.clone())
         });
@@ -1018,7 +1026,6 @@ impl Asking {
             }
             self.show(origin, topic, id, (tool, input, runs_on));
         }
-        drop(still);
     }
 
     fn show(

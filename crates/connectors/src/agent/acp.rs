@@ -25,6 +25,13 @@ use super::wire::Listener;
 use super::wire::Steer;
 use super::wire::Tools;
 use super::wire::Wire;
+use models::Unpicked;
+use models::picking;
+
+mod models;
+
+pub use models::OfferedModel;
+pub use models::offered_models;
 
 const VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
@@ -205,22 +212,28 @@ impl Session {
             (opened, id)
         };
         heard.id = Some(id.clone());
-        if let Some(model) = opening.model
-            && (opening.resume.is_none() || opened.get("configOptions").is_some())
-        {
-            let config = model_option(&opened, model).map_err(|why| format!("{agent} {why}"))?;
-            wire.call(
-                &mut heard,
-                "session/set_config_option",
-                json!({ "sessionId": id, "configId": config, "value": model }),
-            )
-            .await?
-            .map_err(|refused| {
-                format!(
-                    "{agent} did not take the model {model}: {}",
-                    refused.message
-                )
-            })?;
+        if let Some(model) = opening.model {
+            match picking(&opened, &id, model) {
+                Ok((method, params)) => {
+                    wire.call(&mut heard, method, params)
+                        .await?
+                        .map_err(|refused| {
+                            format!(
+                                "{agent} did not take the model {model}: {}",
+                                refused.message
+                            )
+                        })?;
+                }
+                Err(Unpicked::Fixed) if opening.resume.is_some() => {}
+                Err(Unpicked::Fixed) => {
+                    return Err(Ended::Failed(format!(
+                        "{agent} cannot pick a model for a session; a newer version may"
+                    )));
+                }
+                Err(Unpicked::Missing) => {
+                    return Err(Ended::NoModel(format!("{agent} has no model {model}")));
+                }
+            }
         }
         if opening.auto_mode && !skip_permissions {
             select_auto_mode(wire, &mut heard, &id, &opened).await?;
@@ -541,27 +554,6 @@ fn option_values(option: &Value) -> Vec<&str> {
         })
         .filter_map(|entry| entry.get("value").and_then(Value::as_str))
         .collect()
-}
-
-fn model_option(opened: &Value, model: &str) -> Result<String, String> {
-    let options = opened
-        .get("configOptions")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let option = options
-        .iter()
-        .find(|option| option.get("category").and_then(Value::as_str) == Some("model"))
-        .ok_or("cannot pick a model for a session; a newer version may")?;
-    let id = option
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or("names its model setting without an id")?;
-    if option_values(option).contains(&model) {
-        Ok(id.to_owned())
-    } else {
-        Err(format!("has no model {model}"))
-    }
 }
 
 /// The server, tool name, and arguments of an Antigravity `call_mcp_tool` request.

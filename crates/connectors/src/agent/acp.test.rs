@@ -264,7 +264,7 @@ async fn a_missing_sign_in_or_model_says_so() {
     )
     .await;
     assert!(
-        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("has no model c/three")),
+        matches!(&outcome, SubSessionOutcome::NoModel(why) if why.contains("has no model c/three")),
         "{outcome:?}"
     );
 }
@@ -1076,4 +1076,37 @@ async fn skip_permissions_auto_approves_and_leaves_mode_alone() {
         method(message),
         "session/set_mode" | "session/set_config_option"
     )));
+}
+
+#[tokio::test]
+async fn a_model_from_the_agents_own_list_runs_though_its_option_lacks_it() {
+    let answer: Answer = Box::new(|message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        match method(message) {
+            "initialize" => vec![reply(&id, started(true))],
+            "session/new" => {
+                let mut opened = opened();
+                opened["models"] = json!({ "availableModels": [{ "modelId": "a/one-high" }] });
+                vec![reply(&id, opened)]
+            }
+            "session/prompt" => vec![
+                chunk("ok", "m"),
+                reply(&id, json!({ "stopReason": "end_turn" })),
+            ],
+            _ => vec![reply(&id, json!({}))],
+        }
+    });
+    let (outcome, heard) = talk(
+        &AllowAll,
+        None,
+        Some("a/one-high"),
+        Duration::from_secs(10),
+        answer,
+    )
+    .await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("ok")));
+    assert_eq!(
+        sent(&heard, "session/set_model")["params"],
+        json!({ "sessionId": "s1", "modelId": "a/one-high" })
+    );
 }

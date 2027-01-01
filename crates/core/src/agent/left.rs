@@ -1,8 +1,11 @@
+use crate::agent::cut::cut_off;
+use crate::agent::cut::is_cut_off;
 use crate::agent::state::TopicState;
 use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 use crate::message::Address;
+use crate::tool::Toolbox;
 
 /// A turn an agent stopped in the middle of: what it heard, did and said since the last turn
 /// that ended. An agent on another PC goes on with it.
@@ -16,7 +19,9 @@ pub struct Left {
 }
 
 impl Left {
-    pub(crate) fn of(topic: &Option<String>, ts: &TopicState) -> Self {
+    /// The turn `topic` is in. Each call that still runs has the result the next start would give
+    /// it, last of all, so the turn can go on before the call ends.
+    pub(crate) fn of(topic: &Option<String>, ts: &TopicState, toolbox: &dyn Toolbox) -> Self {
         let start = turn_start(&ts.conversation);
         let turn = &ts.conversation[start..];
         let goes =
@@ -42,6 +47,7 @@ impl Left {
                 },
                 entry => entry,
             })
+            .chain(cut_off(&ts.conversation, toolbox))
             .collect();
         Self {
             topic: topic.clone(),
@@ -49,6 +55,15 @@ impl Left {
             entries,
         }
     }
+
+    pub(crate) fn waits_on_calls(&self) -> bool {
+        self.entries.last().is_some_and(is_cut)
+    }
+}
+
+/// Whether `entry` only says that dotori stopped while a call ran.
+pub(super) fn is_cut(entry: &Entry) -> bool {
+    matches!(entry, Entry::ToolReturned { result, .. } if is_cut_off(result))
 }
 
 /// Where the turn that `conversation` ends in began: right after the last turn that ended, or at

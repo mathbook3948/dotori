@@ -773,6 +773,7 @@ export type JobEnd = {
   readonly at: number;
   readonly finished: boolean;
   readonly stopped?: boolean;
+  readonly noModel?: boolean;
   readonly limit?: JobLimit | null;
 };
 

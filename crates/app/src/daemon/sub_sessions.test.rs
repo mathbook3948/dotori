@@ -26,3 +26,17 @@ fn a_provider_is_chosen_by_id_or_the_first_one() {
     assert!(unknown.contains("list_providers"), "{unknown}");
     assert!(none.contains("no sub-session provider"), "{none}");
 }
+
+#[test]
+fn a_missing_model_tells_what_the_owner_has_to_change_and_where() {
+    let ran = Ran {
+        pc: String::from("Desk"),
+        agent: String::from("antigravity"),
+        provider: String::from("Antigravity"),
+        model: Some(String::from("gone")),
+    };
+    let told = no_model("agy has no model gone", &ran);
+    assert!(told.starts_with("agy has no model gone. "), "{told}");
+    assert!(told.contains("Antigravity on Desk"), "{told}");
+    assert!(told.contains(words().settings.sub_sessions), "{told}");
+}

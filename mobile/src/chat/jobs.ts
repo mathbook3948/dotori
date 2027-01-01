@@ -46,6 +46,9 @@ function endedWord(end: JobEnd, at: number): string {
   if (end.stopped === true) {
     return words.jobStopped;
   }
+  if (end.noModel === true) {
+    return words.jobNoModel;
+  }
   return end.limit === undefined || end.limit === null
     ? words.jobFailed
     : limitSaid(end.limit.resets, at);

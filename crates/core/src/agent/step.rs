@@ -650,9 +650,6 @@ fn on_tool_done(
             state.topic_mut(&topic).phase = Phase::Idle;
             effects.extend(summarize(state, &topic, Reason::Full));
         }
-        Some(Phase::Stopping { .. }) if !state.any_waiting_tools() => {
-            effects.push(stop(state));
-        }
         _ => {}
     }
     effects
@@ -793,9 +790,7 @@ fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
         };
         state.topic_mut(&topic).phase = Phase::Stopping { waiting };
     }
-    if !state.any_waiting_tools() {
-        effects.push(stop(state));
-    }
+    effects.push(stop(state));
     effects
 }
 

@@ -1307,8 +1307,8 @@ async fn a_turn_cut_off_while_a_command_ran_goes_on_after_a_restart_and_runs_it_
     assert_eq!(times(&ran), 1);
 }
 
-/// Two PCs, after the main session moved from the first to the later one while the first ran a
-/// command that goes on until `ends` is there.
+/// Two PCs, of which the first ran the main session when it started a command that goes on until
+/// `ends` is there.
 #[cfg(unix)]
 struct CutOff {
     first: Running,
@@ -1333,7 +1333,8 @@ fn lets_main_go(home: &Path) {
 
 #[cfg(unix)]
 impl CutOff {
-    async fn by_a_move(name: &str) -> Self {
+    /// The command runs, and the first PC still has the main session.
+    async fn soon(name: &str) -> Self {
         let first = home(&format!("{name}-first"));
         let ran = first.with_extension("ran");
         let ends = first.with_extension("ends");
@@ -1384,8 +1385,6 @@ impl CutOff {
         .await;
 
         let model = part(&first.home, "model").expect("a model");
-        lets_main_go(&first.home);
-        there.reply(model::UNKNOWN).await;
         Self {
             first,
             window,
@@ -1395,6 +1394,14 @@ impl CutOff {
             ran,
             ends,
         }
+    }
+
+    /// The first PC let the main session go while the command runs on.
+    async fn by_a_move(name: &str) -> Self {
+        let mut cut = Self::soon(name).await;
+        lets_main_go(&cut.first.home);
+        cut.there.reply(model::UNKNOWN).await;
+        cut
     }
 
     fn command_ends(&self) {
@@ -1625,6 +1632,54 @@ async fn a_long_command_the_owner_allowed_on_a_card_is_told_once_it_ended() {
 
     window.reply(model::RAN).await;
     assert_eq!(times(&ran), 2);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_that_quits_while_a_command_runs_lets_the_next_pc_answer_at_once() {
+    let mut cut = CutOff::soon("cut-off-quit").await;
+
+    signal(&cut.first, "-TERM");
+    cut.there.reply(model::UNKNOWN).await;
+    cut.there.say("안녕").await;
+    cut.there.reply(model::OTHER).await;
+    assert!(
+        cut.first.daemon.try_wait().expect("asked").is_none(),
+        "the command still runs on the PC that quits"
+    );
+
+    cut.command_ends();
+
+    cut.there.reply(model::CAME_LATE).await;
+    cut.first.daemon.wait().await.expect("ended");
+    assert_eq!(times(&cut.ran), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_that_gets_the_main_session_back_answers_while_its_command_still_runs() {
+    let mut cut = CutOff::by_a_move("cut-off-again").await;
+    until("the first PC has what the other said", || {
+        recorded(&cut.first.home)
+            .iter()
+            .any(|line| line.contains(model::UNKNOWN))
+    })
+    .await;
+    let model = serde_json::from_str(&cut.model).expect("a model");
+    add_part(&cut.first.home, "model", &model);
+    until("the first PC has its model again", || {
+        kept(&cut.first.home, "first_run").as_deref() == Some("done")
+    })
+    .await;
+    cut.later.daemon.kill().await.expect("killed");
+
+    cut.window.say("안녕").await;
+    cut.window.reply(model::OTHER).await;
+
+    cut.command_ends();
+
+    cut.window.reply(model::CAME_LATE).await;
+    assert_eq!(times(&cut.ran), 1);
 }
 
 #[cfg(unix)]

@@ -249,6 +249,7 @@ pub(crate) fn end(at: i64, outcome: &SubSessionOutcome) -> JobEnd {
         at,
         finished: matches!(outcome, SubSessionOutcome::Finished(_)),
         stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
+        no_model: matches!(outcome, SubSessionOutcome::NoModel(_)),
         limit: JobLimit::of(outcome),
     }
 }

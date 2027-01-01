@@ -162,6 +162,7 @@ pub(super) fn sub_session_result(outcome: &SubSessionOutcome) -> (&'static str, 
         SubSessionOutcome::Finished(text) => ("finished", text),
         SubSessionOutcome::Failed(text) => ("failed", text),
         SubSessionOutcome::Stopped(text) => ("stopped", text),
+        SubSessionOutcome::NoModel(text) => ("no_model", text),
         SubSessionOutcome::Limited { why, .. } => ("usage_limit", why),
     }
 }

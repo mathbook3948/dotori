@@ -613,6 +613,7 @@ function endOf(ended: unknown): JobEnd | null {
         at: time(field(ended, "at")),
         finished: field(ended, "finished") === true,
         stopped: field(ended, "stopped") === true,
+        noModel: field(ended, "no_model") === true,
         limit: limitOf(field(ended, "limit")),
       }
     : null;

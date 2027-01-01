@@ -32,6 +32,8 @@ mod pi;
 mod steps;
 mod wire;
 
+pub use acp::OfferedModel;
+pub use acp::offered_models;
 pub(crate) use wire::Ended;
 pub(crate) use wire::Wire;
 
@@ -325,6 +327,7 @@ impl Job<'_> {
     fn outcome(&self, ended: Ended) -> SubSessionOutcome {
         match ended {
             Ended::Failed(why) => SubSessionOutcome::Failed(why),
+            Ended::NoModel(why) => SubSessionOutcome::NoModel(why),
             Ended::Limited { why, resets } => SubSessionOutcome::Limited { why, resets },
             Ended::Stuck => SubSessionOutcome::Failed(format!(
                 "{} got stuck: it said nothing for {} minutes while no tool of its own ran, so \

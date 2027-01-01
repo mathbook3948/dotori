@@ -254,6 +254,13 @@ pub(crate) fn every_entry() -> Vec<Entry> {
         },
         Entry::SubSessionReturned {
             spec: spec(),
+            outcome: SubSessionOutcome::NoModel(String::from("no such model")),
+            session: None,
+            files: ResultFiles::default(),
+            ran: None,
+        },
+        Entry::SubSessionReturned {
+            spec: spec(),
             outcome: SubSessionOutcome::Limited {
                 why: String::from("used up"),
                 resets: Some(1_700_000_600_000),
