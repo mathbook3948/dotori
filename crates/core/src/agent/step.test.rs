@@ -1690,6 +1690,27 @@ fn hearing_twice_that_a_call_left_something_running_calls_the_model_once() {
 }
 
 #[test]
+fn what_a_call_left_running_is_still_told_after_the_conversation_was_summarized() {
+    let mut h = Harness::new();
+    h.owner_says("build it");
+    h.model_answers(vec![use_tool("t1")]);
+    h.leaves_running("c1");
+    h.model_answers(Vec::new());
+    h.long_talk(3);
+    let (summary, _) = h.the_summary();
+    h.summary_done(summary, "built something");
+    assert_eq!(h.summarized().len(), 1);
+
+    let mut next = h.restarted();
+
+    assert_eq!(awaited(&next), [("t1", "c1")]);
+    for main in [&mut h, &mut next] {
+        main.feed(ends("t1"));
+        assert_eq!(main.model_calls().len(), 1);
+    }
+}
+
+#[test]
 fn whoever_runs_the_main_session_next_waits_for_what_a_call_left_running() {
     let mut h = Harness::new();
     h.owner_says("build it");

@@ -253,7 +253,8 @@ impl BasicTools {
                      owner and get its exit code and output. It runs in {folder} unless `folder` says otherwise and gets no input. \
                      A command still running after {} seconds goes on by itself for as long as it \
                      takes, and how it ends comes to you on its own, so never sleep or poll to \
-                     wait for one. Hand work of many steps to a sub-session instead. A command that needs a password, key or token \
+                     wait for one. Give one that never ends, such as a server, `seconds`, or end \
+                     it with stop_command once it is not needed. Hand work of many steps to a sub-session instead. A command that needs a password, key or token \
                      from the owner's vault names it in `vault` and never holds the value itself.",
                     self.patience.as_secs()
                 ),
