@@ -3,6 +3,7 @@ import {
   FlatList,
   RefreshControl,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -31,6 +32,7 @@ import {
   jumpToQuoted,
   loadOlder,
   mayLoadOlder,
+  shownFirst,
   sliceItems,
   topAfter,
   type ScrollPort,
@@ -300,13 +302,15 @@ function TalkView({
   const [top, setTop] = useState<string | null>(null);
   const [away, setAway] = useState(false);
   const [known, setKnown] = useState(0);
+  const { height } = useWindowDimensions();
+  const first = KEEPS_PLACE ? SHOWN_FIRST : shownFirst(height);
   if (known !== record) {
     setKnown(record);
     if (!away) {
-      setTop(topAfter(items, top));
+      setTop(topAfter(items, top, first));
     }
   }
-  const { from, shownItems } = sliceItems(items, top);
+  const { from, shownItems } = sliceItems(items, top, first);
 
   function currentTrack(): ScrollTrack {
     if (track.current === null) {
@@ -335,13 +339,15 @@ function TalkView({
     };
   }
 
-  function older() {
-    loadOlder(currentTrack(), port(), items, from, OLDER);
+  function older(ahead = OLDER.ahead) {
+    loadOlder(currentTrack(), port(), items, from, { ...OLDER, ahead });
   }
 
   useImperativeHandle(still, () => ({
     older() {
-      if (mayLoadOlder(currentTrack())) {
+      if (shownItems.length < SHOWN_FIRST) {
+        older(Number.POSITIVE_INFINITY);
+      } else if (mayLoadOlder(currentTrack())) {
         older();
       }
     },
@@ -428,7 +434,7 @@ function TalkView({
         sought={sought}
         styles={styles}
         scheme={scheme}
-        onStartReached={KEEPS_PLACE ? older : undefined}
+        onStartReached={KEEPS_PLACE ? () => older() : undefined}
         onScroll={scrolled}
         onBeginSteer={() => beginSteer(currentTrack())}
         onEndDrag={() => endDrag(currentTrack(), port())}

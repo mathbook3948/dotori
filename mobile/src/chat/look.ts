@@ -10,6 +10,7 @@ import {
   ownerMark,
   motion,
   palettes,
+  perScheme,
   soft,
   rounded,
   size,
@@ -1795,10 +1796,7 @@ export type Sheet = {
     Omit<Added, keyof Drawn[Name]>;
 };
 
-export const sheets: Readonly<Record<Scheme, Sheet>> = {
-  light: sheet("light"),
-  dark: sheet("dark"),
-};
+export const sheets: Readonly<Record<Scheme, Sheet>> = perScheme(sheet);
 
 export const HEAD = size.picture;
 

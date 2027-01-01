@@ -1,4 +1,5 @@
 import { screenSaid } from "../browser/screen";
+import { once } from "../once";
 import { blocksOf } from "./blocks";
 import {
   type AskedPage,
@@ -478,6 +479,9 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
   const tagged = channel === ROUTINE ? DELIVERY.exec(text) : null;
   const told = tagged === null ? text : text.slice(tagged[0].length);
   const deliver = tagged?.[1] ?? null;
+  const drawn = once(() =>
+    read(told, who === "dotori" ? "assistant" : "owner"),
+  );
   const label =
     channel === TOPIC && who !== "dotori" && who.startsWith("topic:")
       ? who.slice("topic:".length)
@@ -493,7 +497,9 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
     },
     text: told,
     files: filesOf(field(said, "files")),
-    blocks: read(told, who === "dotori" ? "assistant" : "owner"),
+    get blocks() {
+      return drawn();
+    },
     at: time(field(said, "at")),
     quote: null,
   };
@@ -513,13 +519,16 @@ function lineOf(said: object, id: string, read: Read): Line | null {
   if (speaker === undefined || typeof text !== "string") {
     return null;
   }
+  const drawn = once(() => read(text, speaker));
   return {
     id,
     speaker,
     origin: null,
     text,
     files: filesOf(field(said, "files")),
-    blocks: read(text, speaker),
+    get blocks() {
+      return drawn();
+    },
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
   };
