@@ -200,12 +200,14 @@ test("a quote too long for its line loses its words, never the speaker's name", 
   await say(page, SAMPLE_QUOTE_ASK);
   const quote = page.getByTestId("quote").first();
   await quote.waitFor();
-  const cut = await quote
-    .locator("[dir=auto]")
-    .evaluateAll((texts) =>
-      texts.map((text) => text.scrollWidth > text.clientWidth),
-    );
-  expect(cut.slice(-2)).toEqual([false, true]);
+  const words = quote.locator("[dir=auto]").last();
+  expect(
+    await words.evaluate((text) => text.scrollWidth > text.clientWidth),
+  ).toBe(true);
+  const name = await across(words.locator("span"));
+  const shown = await across(words);
+  expect(name.width).toBeGreaterThan(0);
+  expect(name.right).toBeLessThan(shown.right);
 });
 
 test("pulling the empty space beside a reply answers it, even where the hidden to-latest button sits", async () => {

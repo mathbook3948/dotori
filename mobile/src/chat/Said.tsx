@@ -74,11 +74,9 @@ export function Quoted({
         size={size["button-small-icon"]}
         color={palettes[scheme].muted}
       />
-      <Text style={styles.quoteBy} numberOfLines={1}>
-        {speakerOf(quote, look.name)}
-      </Text>
       <Text style={styles.quotedText} numberOfLines={1}>
-        {openingOf(quote).replace(/\s+/g, " ")}
+        <Text style={styles.quoteBy}>{speakerOf(quote, look.name)}</Text>
+        {` ${openingOf(quote).replace(/\s+/g, " ")}`}
       </Text>
     </Pressable>
   );

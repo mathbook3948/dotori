@@ -1286,7 +1286,6 @@ function sheet(scheme: Scheme) {
     quotedText: { flexShrink: 1, color: palette.muted, ...typography.caption },
     quoteSaid: { flexGrow: 1, width: 0 },
     quoteBy: {
-      flexShrink: 0,
       color: palette.text,
       ...typography.caption,
       fontWeight: 600,
