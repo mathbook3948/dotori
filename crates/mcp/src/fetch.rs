@@ -29,6 +29,7 @@ use crate::SAVED;
 use crate::Tool;
 use crate::ToolFuture;
 use crate::browser::RUN;
+use crate::charset;
 use crate::downloads;
 use crate::intranet;
 use crate::intranet::OwnerNamed;
@@ -257,6 +258,12 @@ impl WebFetch {
         let status = response.status().as_u16();
         let answered = place(response.url());
         let elsewhere = answered.1.clone().filter(|_| answered != asked);
+        let kind = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let headers = response
             .headers()
             .iter()
@@ -272,7 +279,7 @@ impl WebFetch {
         Ok(WebAnswer {
             status,
             headers,
-            body: String::from_utf8_lossy(&body).into_owned(),
+            body: charset::text(&kind, &body),
             elsewhere,
         })
     }
@@ -655,7 +662,7 @@ pub(crate) fn public(address: IpAddr) -> bool {
 
 /// The page as the model reads it: HTML as Markdown, other text as it is.
 pub(crate) fn read(kind: &str, body: &[u8], raw: bool) -> Result<String, String> {
-    let text = String::from_utf8_lossy(body);
+    let text = charset::text(kind, body);
     if !raw && (kind.contains("html") || (kind.is_empty() && looks_like_html(&text))) {
         htmd::HtmlToMarkdown::builder()
             .skip_tags(vec![
@@ -665,7 +672,7 @@ pub(crate) fn read(kind: &str, body: &[u8], raw: bool) -> Result<String, String>
             .convert(&text)
             .map_err(|error| format!("could not read the page: {error}"))
     } else if raw || readable(kind) {
-        Ok(text.into_owned())
+        Ok(text)
     } else {
         Err(format!("the page is `{kind}`, not text"))
     }
