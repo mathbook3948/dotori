@@ -43,6 +43,7 @@ mod restore;
 #[cfg(feature = "window")]
 pub(crate) use restore::asked_to_restore;
 
+const DROPPED: &str = "dropped";
 const KEPT_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const LOOK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const WINDOWS_WAIT: Duration = if cfg!(test) {
@@ -258,16 +259,28 @@ fn drop_old(home: &Home, store: &PcStore, now_ms: i64) {
         if at.is_none_or(|at| now_ms.saturating_sub(at) < KEPT_FOR_MS) {
             return Ok(());
         }
-        let folder = home.put_aside();
-        match fs::remove_dir_all(&folder) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(format!("{}: {error}", folder.display()))
-            }
-            _ => store.nothing_put_aside(),
-        }
+        drop_whole(&home.put_aside())?;
+        store.nothing_put_aside()
     });
     if let Err(error) = dropped {
         eprintln!("dotori: what was set aside stays: {error}");
+    }
+}
+
+fn drop_whole(put_aside: &Path) -> Result<(), String> {
+    let fail = |path: &Path, error: io::Error| format!("{}: {error}", path.display());
+    let dropped = put_aside.join(DROPPED);
+    let mut asides = listed(put_aside).map_err(|error| fail(put_aside, error))?;
+    asides.sort_by_key(|aside| *aside != dropped);
+    for aside in asides {
+        if aside != dropped {
+            fs::rename(&aside, &dropped).map_err(|error| fail(&aside, error))?;
+        }
+        remove(&dropped).map_err(|error| fail(&dropped, error))?;
+    }
+    match fs::remove_dir(put_aside) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(fail(put_aside, error)),
+        _ => Ok(()),
     }
 }
 

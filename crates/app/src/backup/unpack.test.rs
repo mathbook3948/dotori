@@ -222,3 +222,117 @@ fn a_backup_of_a_newer_dotori_or_with_a_file_that_does_not_read_is_refused() {
         );
     }
 }
+
+#[test]
+fn going_back_to_data_that_is_gone_or_not_whole_changes_nothing() {
+    for gone in ["", "record", "settings.sqlite3"] {
+        let pc = Pc::new();
+        pc.export(None);
+        restored(&pc, None).expect("unpacked");
+        assert_eq!(refill::settle(&pc.home), Ok(true));
+        let before = said(&pc);
+        let store = PcStore::new(&pc.home);
+        let generation = store.held_generation().expect("read");
+
+        let aside = refill::aside(&pc.home, &generation).join(gone);
+        if aside.is_dir() {
+            fs::remove_dir_all(&aside).expect("dropped");
+        } else {
+            fs::remove_file(&aside).expect("dropped");
+        }
+        assert!(
+            matches!(undo(&pc.home, || Ok(())), Err(Refused::Failed(_))),
+            "{gone}"
+        );
+        assert_eq!(store.restoring(), Ok(None));
+        assert_eq!(refill::settle(&pc.home), Ok(false));
+        assert_eq!(said(&pc), before);
+        assert_eq!(store.held_generation(), Ok(generation));
+    }
+}
+
+#[test]
+fn a_backup_with_no_data_in_it_is_refused() {
+    let pc = Pc::new();
+    let about = format!(r#"{{"format":1,"dotori":"{VERSION}","made_ms":1}}"#);
+    made_up(&pc, &[(ABOUT, about.as_bytes())]);
+    assert!(matches!(restored(&pc, None), Err(Refused::Failed(_))));
+    assert_eq!(PcStore::new(&pc.home).restoring(), Ok(None));
+}
+
+fn code_in(path: &Path) -> Vec<String> {
+    Connection::open(path)
+        .expect("opened")
+        .prepare("SELECT name FROM sqlite_schema WHERE type IN ('trigger', 'view') ORDER BY name")
+        .expect("read")
+        .query_map([], |row| row.get(0))
+        .expect("read")
+        .collect::<rusqlite::Result<_>>()
+        .expect("read")
+}
+
+#[test]
+fn triggers_and_views_a_backup_brings_do_not_come_along() {
+    let pc = Pc::new();
+    let year = pc.home.record().join("2025.sqlite3");
+    for (path, table) in [(&year, "records"), (&pc.home.topics(), "topics")] {
+        Connection::open(path)
+            .expect("opened")
+            .execute_batch(&format!(
+                "CREATE TRIGGER \"a \"\" b\" AFTER INSERT ON {table} BEGIN SELECT 1; END;
+                 CREATE TRIGGER records_never_change AFTER INSERT ON {table} BEGIN SELECT 1; END;
+                 CREATE VIEW harm AS SELECT 1;"
+            ))
+            .expect("made");
+    }
+    pc.export(None);
+    restored(&pc, None).expect("unpacked");
+    assert_eq!(refill::settle(&pc.home), Ok(true));
+
+    assert!(code_in(&pc.home.topics()).is_empty());
+    assert_eq!(
+        code_in(&year),
+        [
+            "forgotten_never_changes",
+            "forgotten_never_shrinks",
+            "records_never_change",
+            "records_shrink_only_when_forgotten"
+        ]
+    );
+    let guard: String = Connection::open(&year)
+        .and_then(|year| {
+            year.query_row(
+                "SELECT sql FROM sqlite_schema WHERE name = 'records_never_change'",
+                [],
+                |row| row.get(0),
+            )
+        })
+        .expect("read");
+    assert!(guard.contains("BEFORE UPDATE"), "{guard}");
+}
+
+#[test]
+fn names_windows_keeps_for_devices_or_changes_are_no_files() {
+    for name in [
+        "CON",
+        "nul.txt",
+        "Com1.md",
+        "LPT\u{b9}",
+        "a.",
+        "a ",
+        "a:b",
+        "a\\b",
+    ] {
+        assert!(!names_a_file_on_windows(name), "{name}");
+    }
+    for name in [
+        "SKILL.md",
+        "console",
+        "com",
+        "COM10",
+        "nullable.js",
+        "한글.md",
+    ] {
+        assert!(names_a_file_on_windows(name), "{name}");
+    }
+}

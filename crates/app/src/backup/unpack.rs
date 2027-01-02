@@ -270,10 +270,10 @@ impl Places {
 
     fn of_entry(&self, name: &str) -> Option<PathBuf> {
         let inside = name.strip_prefix(DATA)?.strip_prefix('/')?;
-        if cfg!(windows) && inside.contains(['\\', ':']) {
+        let parts: Vec<&str> = inside.split('/').collect();
+        if cfg!(windows) && !parts.iter().all(|part| names_a_file_on_windows(part)) {
             return None;
         }
-        let parts: Vec<&str> = inside.split('/').collect();
         let path: PathBuf = parts.iter().collect();
         let plain = path
             .components()
@@ -294,9 +294,25 @@ impl Places {
     }
 }
 
+fn names_a_file_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let device = ["CON", "PRN", "AUX", "NUL"]
+        .iter()
+        .any(|device| stem.eq_ignore_ascii_case(device))
+        || stem.split_at_checked(3).is_some_and(|(port, number)| {
+            ["COM", "LPT"]
+                .iter()
+                .any(|known| port.eq_ignore_ascii_case(known))
+                && number.chars().count() == 1
+                && number.contains(|digit: char| digit.is_ascii_digit() || "¹²³".contains(digit))
+        });
+    !device && !name.contains(['\\', ':']) && !name.ends_with(['.', ' '])
+}
+
 fn copy(from: &Path, to: &Path) -> Result<(), String> {
     let fail = |path: &Path, error: io::Error| format!("{}: {error}", path.display());
-    for entry in listed(from)? {
+    for entry in fs::read_dir(from).map_err(|error| fail(from, error))? {
+        let entry = entry.map_err(|error| fail(from, error))?.path();
         let kind = fs::symlink_metadata(&entry)
             .map_err(|error| fail(&entry, error))?
             .file_type();
@@ -314,6 +330,14 @@ fn copy(from: &Path, to: &Path) -> Result<(), String> {
 fn ready(home: &Home, folder: &Path) -> Result<(), String> {
     let inside = |path: PathBuf| Ok::<PathBuf, String>(folder.join(name_of(&path)?));
     let (settings, graph) = (inside(home.settings())?, inside(home.graph())?);
+    let mut years = listed(&inside(home.record())?)?;
+    years.retain(|year| {
+        year.extension()
+            .is_some_and(|extension| extension == SQLITE)
+    });
+    if years.is_empty() || !settings.exists() {
+        return Err(String::from("there is no data to go back to"));
+    }
     for (path, reads) in [
         (settings.clone(), settings::format()),
         (inside(home.topics())?, topics::format()),
@@ -326,13 +350,9 @@ fn ready(home: &Home, folder: &Path) -> Result<(), String> {
             check(&path, reads)?;
         }
     }
-    for year in listed(&inside(home.record())?)? {
-        if year
-            .extension()
-            .is_some_and(|extension| extension == SQLITE)
-        {
-            check(&year, record::sqlite::format())?;
-        }
+    for year in years {
+        record::sqlite::guard(&check(&year, record::sqlite::format())?)
+            .map_err(|error| format!("{}: {error}", year.display()))?;
     }
     if graph.exists() {
         Memory::check(&graph)?;
@@ -343,10 +363,13 @@ fn ready(home: &Home, folder: &Path) -> Result<(), String> {
     read
 }
 
-fn check(path: &Path, reads: i64) -> Result<(), String> {
+fn check(path: &Path, reads: i64) -> Result<Connection, String> {
     let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let connection =
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(fail)?;
+    connection
+        .pragma_update(None, "trusted_schema", false)
+        .map_err(fail)?;
     let format: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(fail)?;
@@ -361,6 +384,21 @@ fn check(path: &Path, reads: i64) -> Result<(), String> {
             "{} is in format {format}, and this dotori reads up to {reads}",
             path.display()
         ));
+    }
+    without_code(&connection).map_err(fail)?;
+    Ok(connection)
+}
+
+/// Takes the triggers and views out of a file that came from outside, as they would run with what
+/// dotori writes or reads.
+fn without_code(connection: &Connection) -> rusqlite::Result<()> {
+    let found: Vec<(String, String)> = connection
+        .prepare("SELECT type, name FROM sqlite_schema WHERE type IN ('trigger', 'view')")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (kind, name) in found {
+        let name = name.replace('"', "\"\"");
+        connection.execute_batch(&format!("DROP {kind} IF EXISTS \"{name}\""))?;
     }
     Ok(())
 }

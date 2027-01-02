@@ -89,6 +89,12 @@ pub fn format() -> i64 {
     versioned::format(UPGRADES)
 }
 
+/// Gives a record file of this or an earlier format the triggers that refuse edits, where it has
+/// none.
+pub fn guard(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(SCHEMA)
+}
+
 fn columns_filled_later(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
         "DROP TRIGGER records_never_change;
