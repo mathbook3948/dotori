@@ -20,6 +20,7 @@ dotori-native = { path = "../native" }
 dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+encoding_rs = "0.8.44"
 htmd = "0.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.12.0", features = ["server", "http1"] }

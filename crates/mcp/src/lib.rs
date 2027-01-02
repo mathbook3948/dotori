@@ -14,6 +14,7 @@ mod auth;
 pub mod browser;
 pub mod card;
 mod cdp;
+mod charset;
 mod chrome;
 pub mod connector;
 pub mod daemon_channel;

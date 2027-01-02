@@ -2053,6 +2053,7 @@ dependencies = [
  "dotori-reach",
  "dotori-secret",
  "dotori-testing",
+ "encoding_rs",
  "futures-util",
  "getrandom 0.4.3",
  "htmd",
