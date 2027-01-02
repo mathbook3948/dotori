@@ -81,9 +81,12 @@ const EXPAND = {
   easing: Easing.bezier(0.42, 0, 0.58, 1),
 };
 
-type Watch = { readonly of: string; readonly ids: ReadonlySet<string> };
+type Watched = ReadonlyMap<string, ReadonlySet<string>>;
+
+const WATCHED_MOST = 8;
 
 type LatestValue = ReturnType<typeof useSharedValue<number>>;
+type LatestOf = ReturnType<typeof useSharedValue<string>>;
 
 function ChatTop({
   over,
@@ -204,12 +207,16 @@ function ToLatestButton({
   away,
   far,
   alone,
+  of,
   latest,
+  latestOf,
   styles,
   scheme,
   behind,
   onPress,
 }: {
+  readonly of: string;
+  readonly latestOf: LatestOf;
   readonly away: boolean;
   readonly far: boolean;
   readonly alone: boolean;
@@ -221,14 +228,15 @@ function ToLatestButton({
 }) {
   const wide = useWide();
   const latestShown = useAnimatedStyle(() => {
-    const up = far ? 1 : latest.get();
+    const now = latestOf.get() === of ? latest.get() : 0;
+    const up = far ? 1 : now;
     return {
       opacity: GLASS ? 1 : up,
       transform: [{ translateY: (1 - up) * RISE }],
     };
   });
   const latestFace = useAnimatedStyle(() => ({
-    opacity: GLASS ? latest.get() : 1,
+    opacity: GLASS ? (latestOf.get() === of ? latest.get() : 0) : 1,
   }));
 
   return (
@@ -274,7 +282,9 @@ function ChatJumps({
   away,
   far,
   under,
+  of,
   latest,
+  latestOf,
   styles,
   scheme,
   behind,
@@ -286,6 +296,8 @@ function ChatJumps({
   readonly away: boolean;
   readonly far: boolean;
   readonly under: number;
+  readonly of: string;
+  readonly latestOf: LatestOf;
   readonly latest: LatestValue;
   readonly styles: Sheet;
   readonly scheme: Scheme;
@@ -315,7 +327,9 @@ function ChatJumps({
         away={away || far}
         far={far}
         alone={first === undefined}
+        of={of}
         latest={latest}
+        latestOf={latestOf}
         styles={styles}
         scheme={scheme}
         behind={behind}
@@ -418,6 +432,15 @@ function ChatOverlays({
   );
 }
 
+function watchedAfter(
+  was: Watched,
+  of: string,
+  ids: ReadonlySet<string>,
+): Watched {
+  const others = [...was].filter(([id]) => id !== of);
+  return new Map([...others.slice(1 - WATCHED_MOST), [of, ids]]);
+}
+
 function awayAfter(
   was: string | null,
   from: string,
@@ -433,6 +456,7 @@ export function Chat() {
   const {
     id,
     leaving,
+    kept,
     lines,
     items,
     record,
@@ -480,12 +504,12 @@ export function Chat() {
   const composer = useRef<ComposerHandle>(null);
   const area = useRef<ComponentRef<typeof View>>(null);
   const [away, setAway] = useState<string | null>(null);
-  const [seen, setSeen] = useState<Watch | null>(null);
+  const [seen, setSeen] = useState<Watched>(new Map());
   const [under, setUnder] = useState(0);
   const [over, setOver] = useState(0);
   const { width } = useWindowDimensions();
   const wide = useWide();
-  const { stretch, toLatest, toItem, toQuoted } = useStretch(feed, lines);
+  const { stretch, toLatest, toItem, toQuoted } = useStretch(feed);
   const siding = useSiding(
     wide ? size.drawer : Math.min(PLACES_WIDTH, width * PLACES_SHARE),
     () => composer.current?.type(),
@@ -507,14 +531,19 @@ export function Chat() {
     },
   });
   const latest = useSharedValue(0);
+  const latestOf = useSharedValue(shown.id);
 
-  function showLatest(far: boolean) {
+  function showLatest(of: string, far: boolean) {
+    if (latestOf.get() !== of) {
+      latestOf.set(of);
+      latest.set(0);
+    }
     latest.set(withTiming(far ? 1 : 0, EXPAND));
   }
 
   function arrived(arriving: string) {
     if (leaving !== null) {
-      showLatest(false);
+      showLatest(leaving.id, false);
     }
     chat.arrived(arriving);
     if (arriving !== UNHEARD) {
@@ -535,6 +564,7 @@ export function Chat() {
 
   function wentAway(from: string, far: boolean) {
     setAway((was) => awayAfter(was, from, far));
+    chat.stray(from, far);
   }
 
   return (
@@ -556,6 +586,7 @@ export function Chat() {
                   ref={feed}
                   talk={talk}
                   leaving={leaving}
+                  kept={kept}
                   over={over}
                   under={under}
                   thinking={thinking}
@@ -568,7 +599,9 @@ export function Chat() {
                   onArrived={arrived}
                   onFar={showLatest}
                   onAway={wentAway}
-                  onSeen={(of, ids) => setSeen({ of, ids })}
+                  onSeen={(of, ids) =>
+                    setSeen((was) => watchedAfter(was, of, ids))
+                  }
                   onHold={hold}
                   onQuote={toQuoted}
                 />
@@ -597,11 +630,13 @@ export function Chat() {
               />
               <ChatJumps
                 items={shown.items}
-                seen={seen?.of === shown.id ? seen.ids : null}
+                seen={seen.get(shown.id) ?? null}
+                of={shown.id}
                 away={away === shown.id}
                 far={stretch !== null}
                 under={under}
                 latest={latest}
+                latestOf={latestOf}
                 styles={styles}
                 scheme={scheme}
                 behind={behind}

@@ -90,6 +90,7 @@ export function connectionStore(
   }
 
   function tellNothingSaid() {
+    tell({ kind: "forgot" });
     tell({ kind: "recalling" });
     tell({ kind: "topics", list: [], defaultUnread: false });
     tell({ kind: "recalled" });
@@ -265,11 +266,15 @@ export function connectionStore(
   }
 
   async function meet(pc: Pc) {
+    const other = state.pc !== null && state.pc.key !== pc.key;
     known = [pc];
     await pairing.keep(known);
     round += 1;
     wait();
     letGo();
+    if (other) {
+      tellNothingSaid();
+    }
     change({
       phase: "connecting",
       pc,
