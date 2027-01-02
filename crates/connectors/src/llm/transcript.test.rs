@@ -2105,6 +2105,24 @@ fn a_job_ended_by_a_usage_limit_tells_when_it_resets_in_the_owners_zone() {
 }
 
 #[test]
+fn a_job_on_a_pc_out_of_reach_is_told_and_a_summary_keeps_only_the_fact() {
+    let entries = vec![Entry::SubSessionAway {
+        spec: SubSessionSpec {
+            id: String::from("job-1"),
+            title: String::from("Check"),
+            ..SubSessionSpec::default()
+        },
+        pc: String::from("laptop"),
+    }];
+
+    let told = super::notes::note(&entries[0], &TimeZone::UTC, None);
+    let fact = "<sub_session_away title=\"Check\" pc=\"laptop\" job=\"job-1\">";
+    assert!(told.starts_with(fact) && told.contains("<next"), "{told}");
+    let input = summary_input(None, &entries, &TimeZone::UTC, Room::DEFAULT);
+    assert!(input.contains(fact) && !input.contains("<next"), "{input}");
+}
+
+#[test]
 fn files_from_before_a_summary_keep_their_path_and_pc() {
     crate::attachment::test_work();
     let on = |path: &str, pc: &str| Attachment {

@@ -2240,6 +2240,41 @@ fn sub_session_outcome_joins_the_next_call() {
 }
 
 #[test]
+fn a_job_whose_pc_is_gone_for_a_while_is_told_once_where_it_was_asked() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("C1/10.5", "book a table");
+    let sub_session = hand_out(&mut h, "table");
+    h.owner_says_on_slack_alone("D1", "hello");
+    h.model_answers(Vec::new());
+    let spec = h.state.topic(&None).expect("default").sub_sessions[&sub_session].clone();
+    let away = |h: &mut Harness| {
+        h.feed(Event::SubSessionAway {
+            spec: spec.clone(),
+            pc: String::from("work"),
+        });
+    };
+
+    away(&mut h);
+    assert!(matches!(
+        h.the_model_call().last(),
+        Some(Entry::SubSessionAway { pc, .. }) if pc == "work"
+    ));
+    h.model_answers(vec![use_tool("t1")]);
+    assert_eq!(rooms_of_calls(&h), [Some(("C1/10.5", false))]);
+    h.tool_returns(Ok(String::from("ok")));
+    h.model_answers(Vec::new());
+
+    away(&mut h);
+    assert!(h.model_calls().is_empty(), "the owner heard it already");
+
+    h.sub_session_finishes(sub_session);
+    assert_eq!(h.model_calls().len(), 1, "its result still comes");
+    h.model_answers(Vec::new());
+    away(&mut h);
+    assert!(h.model_calls().is_empty(), "it has its result");
+}
+
+#[test]
 fn reply_records_how_much_of_the_conversation_it_answered() {
     let mut h = Harness::new();
     let sub_session = h.delegated();
@@ -4363,6 +4398,34 @@ fn a_job_a_look_handed_off_is_told_of_when_it_ends_after_the_owner_spoke() {
         h.the_model_call().last(),
         Some(Entry::SubSessionReturned { .. })
     ));
+}
+
+#[test]
+fn a_look_gives_way_to_a_job_whose_pc_is_gone_and_only_while_that_is_news() {
+    let mut h = Harness::new();
+    h.owner_says("book a table");
+    let job = hand_out(&mut h, "table");
+    let spec = h.main().sub_sessions[&job].clone();
+    let away = |h: &mut Harness| {
+        h.feed(Event::SubSessionAway {
+            spec: spec.clone(),
+            pc: String::from("work"),
+        });
+    };
+
+    h.looks();
+    away(&mut h);
+    assert_eq!(h.told_looked(), Some(false));
+    assert!(matches!(
+        h.the_model_call().last(),
+        Some(Entry::SubSessionAway { .. })
+    ));
+    h.model_answers(Vec::new());
+
+    h.looks();
+    away(&mut h);
+    assert!(h.main().check_in.is_some(), "the look goes on");
+    assert!(h.cancelled().is_empty());
 }
 
 #[test]

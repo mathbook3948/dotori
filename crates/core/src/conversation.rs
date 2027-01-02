@@ -78,6 +78,12 @@ pub enum Entry {
         files: ResultFiles,
         ran: Option<Ran>,
     },
+    /// The PC that runs the job `spec`, which the owner calls `pc`, has been out of reach for a
+    /// while. The job is still open.
+    SubSessionAway {
+        spec: SubSessionSpec,
+        pc: String,
+    },
     /// An action core could not carry out, such as a reply to a thread it never heard from.
     Refused(Action),
     DeliveryFailed {

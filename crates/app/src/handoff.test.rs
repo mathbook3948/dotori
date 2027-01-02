@@ -1267,6 +1267,7 @@ mod linked {
             .append(vec![handed(&told), handed(&untold), handed(&gone)])
             .await
             .expect("kept");
+        let agent_records = Arc::clone(&records);
         let (agent, _read) = serving(&a, records).await;
 
         b.runner.handoff.start(
@@ -1351,6 +1352,36 @@ mod linked {
             [
                 (String::from("told"), Going::OutOfReach(Some(now))),
                 (String::from("untold"), Going::OutOfReach(None)),
+            ]
+        );
+        let told_away = async || {
+            let kept = agent_records.load().await.expect("read");
+            let away = kept.into_iter().filter_map(|record| match record.entry {
+                Entry::SubSessionAway { spec, pc } => Some((spec.title, pc)),
+                _ => None,
+            });
+            away.collect::<Vec<_>>()
+        };
+        let mut away = Vec::new();
+        for _ in 1..AWAY_LOOKS {
+            a.runner.handoff.look_for_away(&mut away).await;
+        }
+        goings(&a).await;
+        assert!(told_away().await.is_empty(), "it may be back soon");
+        for _ in 0..2 {
+            a.runner.handoff.look_for_away(&mut away).await;
+        }
+        for _ in 0..100 {
+            if told_away().await.len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            told_away().await,
+            [
+                (String::from("told"), String::from("open-b")),
+                (String::from("untold"), String::from("open-b")),
             ]
         );
 

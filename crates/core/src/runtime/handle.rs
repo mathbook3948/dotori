@@ -276,6 +276,12 @@ impl Returns {
         .await
     }
 
+    /// Has the agent tell the owner that the PC which runs `spec`, which they call `pc`, has been
+    /// out of reach for a while. A job with no result to come, or already told of, is left alone.
+    pub async fn away(&self, spec: SubSessionSpec, pc: String) {
+        let _ = self.tx.send(Event::SubSessionAway { spec, pc }).await;
+    }
+
     /// Gives the agent what came of a tool call that the PC which ran the main session before
     /// finished and recorded only after the main session moved here.
     pub async fn deliver_late(

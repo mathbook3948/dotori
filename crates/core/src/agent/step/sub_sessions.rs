@@ -80,6 +80,40 @@ pub(super) fn on_returned(
     effects
 }
 
+/// Has the model tell the owner that the job waits on a PC out of reach, once for each time it was
+/// handed out.
+pub(super) fn on_away(state: &mut AgentState, spec: SubSessionSpec, pc: String) -> Vec<Effect> {
+    let topic = spec.topic.clone();
+    let untold = state.topic(&topic).is_some_and(|ts| {
+        still_open(&ts.conversation, &spec) && !told_away(&ts.conversation, &spec)
+    });
+    if state.stopping || !untold {
+        return Vec::new();
+    }
+    let mut effects = give_up_looking(state);
+    state
+        .topic_mut(&topic)
+        .conversation
+        .push(Entry::SubSessionAway { spec, pc });
+    effects.extend(absorb(state, &topic, Arrival::Joins));
+    effects
+}
+
+fn told_away(conversation: &[Entry], spec: &SubSessionSpec) -> bool {
+    conversation
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::SubSessionAway { spec: away, .. } if away == spec => Some(true),
+            Entry::Acted { actions, .. } => actions
+                .iter()
+                .any(|action| matches!(action, Action::Delegate(handed) if handed == spec))
+                .then_some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
 fn returned(spec: SubSessionSpec, reply: SubSessionReply) -> Entry {
     let SubSessionReply {
         outcome,
