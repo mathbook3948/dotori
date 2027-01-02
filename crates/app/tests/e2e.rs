@@ -2021,6 +2021,46 @@ async fn words_said_to_a_pc_that_just_lost_the_assistant_are_answered() {
     window.reply(model::OTHER).await;
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn words_said_as_the_pc_that_answers_dies_are_answered_by_the_next() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let first = home("dies-first");
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let mut first_running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    Window::open(&first).await.greeted().await;
+    let later = home("dies-later");
+    let _later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let mut window = Window::open(&later).await;
+    ready(&mut window).await;
+
+    signal(&first_running, "-STOP");
+    window.say("안녕").await;
+    time::sleep(Duration::from_millis(300)).await;
+    first_running.daemon.kill().await.expect("killed");
+
+    window.reply(model::OTHER).await;
+}
+
 /// Makes the PC at `home` run jobs with a stand-in for Claude Code that finishes each at once
 /// and writes down that it ran in `ran` in the folder it gives. That folder is beside `home`, as
 /// the sandbox a job runs in hides `home` itself.

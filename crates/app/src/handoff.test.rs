@@ -1413,11 +1413,12 @@ mod linked {
             Arc::clone(&a.app),
             crate::room_cards::RoomCards::new(Arc::clone(&a.app)).0,
         ));
+        let route = Route::new(None, String::from("집"));
         let (arrive, arrivals) = mpsc::unbounded_channel();
         arrive.send(entry(returned.clone())).expect("arrives");
         arrive.send(entry(returned)).expect("arrives twice");
         drop(arrive);
-        a.runner.handoff.show_late(arrivals, &asking).await;
+        a.runner.handoff.show_late(arrivals, &asking, &route).await;
 
         let heard = time::timeout(Duration::from_secs(10), read.recv())
             .await

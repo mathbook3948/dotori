@@ -82,6 +82,7 @@ use crate::fleet::Fleet;
 use crate::fleet::Place;
 use crate::judge;
 use crate::main_session::Linked;
+use crate::main_session::Route;
 use crate::outbound::Outbound;
 use crate::topics::MAX_SEND_CHARS;
 
@@ -737,17 +738,22 @@ impl Handoff {
 
     /// Shows the agent here what other PCs recorded without telling it: a call the PC that ran the
     /// main session before finished only after the main session moved here, a job that ended with the dotori it ran in,
-    /// and what came of a card.
+    /// and what came of a card. Tells `route` what the owner said that they heard.
     pub(crate) async fn show_late(
         &self,
         mut arrivals: mpsc::UnboundedReceiver<Record>,
         asking: &Arc<Asking>,
+        route: &Route,
     ) {
         while let Some(record) = arrivals.recv().await {
             let (call, result) = match record.entry {
                 Entry::ToolReturned { call, result } => (call, result),
                 Entry::Card(step) => {
                     asking.arrived(step);
+                    continue;
+                }
+                Entry::Heard { message, .. } => {
+                    route.recorded(&message.id);
                     continue;
                 }
                 Entry::SubSessionReturned {

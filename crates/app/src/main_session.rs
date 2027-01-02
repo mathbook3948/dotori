@@ -80,7 +80,11 @@ const PASSED_ON_LOOK_EVERY: Duration = Duration::from_millis(100);
 struct Said {
     incoming: Incoming,
     origin: Option<String>,
+    sent: Option<Way>,
+    recorded: bool,
 }
+
+type Way = (String, u64);
 
 impl Said {
     fn message(&self, own: &str) -> Value {
@@ -149,8 +153,13 @@ impl Linked {
     }
 
     fn other_main(&self) -> Option<String> {
-        self.main_pc()
-            .filter(|main| *main != self.own && self.hub.line_of(main).is_some())
+        self.way_to_main().map(|(main, _)| main)
+    }
+
+    fn way_to_main(&self) -> Option<Way> {
+        let main = self.main_pc().filter(|main| *main != self.own)?;
+        let line = self.hub.line_of(&main)?;
+        Some((main, line))
     }
 }
 
@@ -160,7 +169,9 @@ enum Target {
 }
 
 /// Where the owner's words from this PC's windows go: to the agent here while this PC runs the
-/// main session, or else to the PC that does. Words with nowhere to go yet wait.
+/// main session, or else to the PC that does. Words with nowhere to go yet wait, and so do words
+/// sent to another PC until what it recorded of them is stored here, so a PC that dies with them
+/// does not take them along. An agent that gets the same words twice takes them once.
 pub(crate) struct Route {
     target: Mutex<Target>,
     linked: Option<Linked>,
@@ -292,9 +303,24 @@ impl Route {
         any
     }
 
-    /// Whether words of the owner wait here for the agent on another PC.
+    /// Whether words of the owner wait here that were not sent to the agent on another PC yet.
     pub(crate) fn has_words(&self) -> bool {
-        !self.waiting.lock().expect("unpoisoned").is_empty()
+        let way = self.linked.as_ref().and_then(Linked::way_to_main);
+        let waiting = self.waiting.lock().expect("unpoisoned");
+        waiting
+            .iter()
+            .any(|said| said.sent.is_none() || said.sent != way)
+    }
+
+    /// Notes that the owner's message `id`, heard by the agent on another PC, is in the record
+    /// here. When another agent was to hear it since, it still goes to that one once, as that one
+    /// may have read its record before this came.
+    pub(crate) fn recorded(&self, id: &ExternalMessageId) {
+        let way = self.linked.as_ref().and_then(Linked::way_to_main);
+        self.waiting.lock().expect("unpoisoned").retain_mut(|said| {
+            said.recorded |= said.incoming.id == *id;
+            !said.recorded || said.sent.is_none() || said.sent != way
+        });
     }
 
     /// Waits until nothing said or left unfinished here is kept for the agent on another PC.
@@ -376,10 +402,15 @@ impl Route {
         let Some(linked) = &self.linked else {
             return;
         };
-        let main = || linked.other_main();
         let _sending = self.sending.lock().await;
-        while main().is_some() {
-            let next = self.waiting.lock().expect("unpoisoned").front().cloned();
+        while let Some(way) = linked.way_to_main() {
+            let next = {
+                let waiting = self.waiting.lock().expect("unpoisoned");
+                waiting
+                    .iter()
+                    .find(|said| said.sent.as_ref() != Some(&way))
+                    .cloned()
+            };
             let Some(said) = next else {
                 return;
             };
@@ -388,24 +419,27 @@ impl Route {
             let Ok(message) = tokio::task::spawn_blocking(move || said.message(&own)).await else {
                 return;
             };
-            let Some(main) = main() else {
-                return;
-            };
-            if !linked.hub.send(&main, message) {
+            if linked.way_to_main().as_ref() != Some(&way) {
+                continue;
+            }
+            if !linked.hub.send(&way.0, message) {
                 return;
             }
-            self.no_longer_waits(&id);
+            self.waiting.lock().expect("unpoisoned").retain_mut(|said| {
+                if said.incoming.id != id {
+                    return true;
+                }
+                said.sent = Some(way.clone());
+                !said.recorded
+            });
         }
     }
 
     fn no_longer_waits(&self, id: &ExternalMessageId) {
-        let mut waiting = self.waiting.lock().expect("unpoisoned");
-        if waiting
-            .front()
-            .is_some_and(|front| front.incoming.id == *id)
-        {
-            waiting.pop_front();
-        }
+        self.waiting
+            .lock()
+            .expect("unpoisoned")
+            .retain(|said| said.incoming.id != *id);
     }
 
     /// Takes words the owner said on the PC `origin`: to the agent here while it runs here and
@@ -444,7 +478,12 @@ impl Route {
         if waiting.len() == WAITING {
             waiting.pop_front();
         }
-        waiting.push_back(Said { incoming, origin });
+        waiting.push_back(Said {
+            incoming,
+            origin,
+            sent: None,
+            recorded: false,
+        });
     }
 }
 
