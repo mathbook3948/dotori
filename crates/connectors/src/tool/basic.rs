@@ -263,7 +263,7 @@ impl BasicTools {
                 EDIT_FILE,
                 &format!(
                     "Replace text in a file on one of the owner's PCs, named in `pc`. Give the \
-                     version read_file or your last change of the file gave; if anything but edit_file changed the file since, it is left alone. \
+                     version read_file or your last change of the file gave; if the file changed since, it is left alone. \
                      `old` must appear exactly once unless `all` is set. A relative path starts \
                      in {folder}."
                 ),
