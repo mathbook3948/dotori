@@ -1,3 +1,4 @@
+import { listens } from "../listens";
 import { movedTo } from "./order";
 import { store, type Store } from "../store";
 
@@ -26,7 +27,7 @@ type Touched = {
 };
 
 function isTouched(rows: object): rows is Touched {
-  return "addEventListener" in rows;
+  return listens(rows);
 }
 
 export function shiftOf<T extends { readonly id: string }>(

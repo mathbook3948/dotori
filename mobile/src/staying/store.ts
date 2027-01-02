@@ -1,3 +1,5 @@
+import { listens } from "../listens";
+
 type Row = {
   readonly offsetTop: number;
   readonly offsetHeight: number;
@@ -30,7 +32,7 @@ export const STILL_MS = 150;
 const kept = new WeakSet<object>();
 
 function isRolled(node: unknown): node is Rolled {
-  return typeof node === "object" && node !== null && "scrollTop" in node;
+  return listens(node) && "scrollTop" in node;
 }
 
 export function rowAt(rows: ArrayLike<Row>, offset: number): Row | undefined {
