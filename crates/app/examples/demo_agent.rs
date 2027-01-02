@@ -13,7 +13,7 @@ use serde_json::Value;
 use serde_json::json;
 
 const PAUSE: Duration = Duration::from_millis(2500);
-const PICTURE: &[u8] = include_bytes!("../../../.github/assets/chat.ko.png");
+const PICTURE: &[u8] = include_bytes!("../icons/page-512.png");
 const DOCUMENT: &str =
     "# 이번 주 날씨\n\n- 월요일부터 수요일까지 맑아요.\n- 목요일 오후에 비가 와요.\n";
 
