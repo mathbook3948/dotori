@@ -6,7 +6,7 @@ import {
   type Page,
 } from "playwright";
 import { FACES, FONTS } from "./faces";
-import { GROUND } from "./ground";
+import { grounded } from "./ground";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -14,10 +14,7 @@ const dist = `${root}dist`;
 async function page(file: Bun.BunFile): Promise<Response> {
   const html = await file.text();
   return new Response(
-    html.replace(
-      "</head>",
-      `${GROUND}<style>${FACES.map(({ rule }) => rule).join("")}</style></head>`,
-    ),
+    grounded(html, `<style>${FACES.map(({ rule }) => rule).join("")}</style>`),
     { headers: { "content-type": "text/html" } },
   );
 }

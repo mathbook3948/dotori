@@ -1,6 +1,8 @@
 use dotori_core::record::RecordStore;
 
 use super::*;
+use dotori_memory::FactSource;
+use dotori_memory::MemoryConfig;
 
 struct Nothing;
 
@@ -48,12 +50,25 @@ fn alone_a_job_runs_here_on_an_own_id_or_on_none_and_nowhere_otherwise() {
     assert_eq!(fleet.runs_on(Some("work-id")), None);
 }
 
+fn memory(folder: &std::path::Path) -> Arc<Memory> {
+    Memory::new(MemoryConfig {
+        record: folder.join("record"),
+        graph: folder.join("graph.rhizodb"),
+        dictionaries: folder.join("dictionaries"),
+        embedding: None,
+        follows: false,
+        read_only: false,
+    })
+}
+
 #[tokio::test]
 async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids() {
+    let folder = dotori_testing::folder("fleet");
     let fleet = Arc::new(Fleet::default());
     let listing = Listing {
         fleet: Arc::clone(&fleet),
-        record: SqliteStore::new(dotori_testing::folder("fleet-list"), "pc"),
+        record: SqliteStore::new(folder.join("returns"), "pc"),
+        memory: memory(&folder),
         rest: Arc::new(Nothing),
     };
 
@@ -93,6 +108,7 @@ async fn a_listed_provider_says_how_its_newest_job_went_over_an_older_failure() 
     let listing = Listing {
         fleet,
         record: record.clone(),
+        memory: memory(&dotori_testing::folder("fleet-last-memory")),
         rest: Arc::new(Nothing),
     };
     let returned = |outcome| Record {
@@ -136,6 +152,33 @@ async fn a_listed_provider_says_how_its_newest_job_went_over_an_older_failure() 
     assert_eq!(
         rows().await[0]["last_job"],
         json!({ "ago": "under a minute", "finished": true })
+    );
+}
+
+#[test]
+fn what_memory_says_about_the_pcs_comes_after_the_list() {
+    let listing = json!([
+        {"id": "a", "pc": "HOME-PC"},
+        {"id": "b", "pc": "WORK-PC"},
+        {"id": "c", "pc": "HOME-PC"},
+        {"id": "d", "pc": null}
+    ]);
+    let fact = FoundFact {
+        id: String::from("1"),
+        text: String::from("개인 일은\nHOME-PC에서 한다"),
+        valid_from_ms: 0,
+        valid_to_ms: None,
+        source: FactSource::Told,
+        created_ms: 0,
+        about: Vec::new(),
+        evidence: Vec::new(),
+    };
+
+    assert_eq!(pcs_in(&listing), ["HOME-PC", "WORK-PC"]);
+    assert_eq!(with_facts(&listing, &[]), listing.to_string());
+    assert_eq!(
+        with_facts(&listing, &[fact]),
+        format!("{listing}\n\nWhat memory says about these PCs:\n- 개인 일은 HOME-PC에서 한다")
     );
 }
 

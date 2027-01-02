@@ -1,5 +1,6 @@
-import { Platform, useColorScheme } from "react-native";
+import { Platform } from "react-native";
 import { useSyncExternalStore } from "react";
+import { useDusk } from "./dusk";
 import { FONT } from "./font";
 import { once } from "./once";
 import { worn } from "./tint/worn";
@@ -50,7 +51,7 @@ export function perScheme<T>(
 }
 
 export function useScheme(): Scheme {
-  const system = useColorScheme() === "dark" ? "dark" : "light";
+  const system = useDusk() ? "dark" : "light";
   const { look } = useSyncExternalStore(worn.subscribe, worn.snapshot);
   return look === "system" ? system : look;
 }

@@ -2,24 +2,27 @@ import type { Store } from "../store";
 import { tokens } from "../theme.gen";
 import type { Tint } from "./tint";
 
-export type Dusk = {
-  readonly matches: boolean;
-  readonly addEventListener: (kind: "change", then: () => void) => void;
+export type Ground = {
+  readonly canvas: string;
+  readonly scheme: "light" | "dark";
 };
+
+export function groundOf({ theme, look }: Tint, dusk: boolean): Ground {
+  const dark = look === "system" ? dusk : look === "dark";
+  const scheme = dark ? "dark" : "light";
+  return { canvas: tokens.colors[theme][scheme].canvas, scheme };
+}
 
 export function keepGround(
   worn: Store<Tint>,
-  dusk: Dusk,
-  paint: (canvas: string, scheme: "light" | "dark") => void,
+  dusk: Store<boolean>,
+  paint: (ground: Ground) => void,
 ): void {
   function painted() {
-    const { theme, look } = worn.snapshot();
-    const dark = look === "system" ? dusk.matches : look === "dark";
-    const scheme = dark ? "dark" : "light";
-    paint(tokens.colors[theme][scheme].canvas, scheme);
+    paint(groundOf(worn.snapshot(), dusk.snapshot()));
   }
 
   painted();
   worn.subscribe(painted);
-  dusk.addEventListener("change", painted);
+  dusk.subscribe(painted);
 }

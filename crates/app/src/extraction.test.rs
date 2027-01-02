@@ -420,6 +420,57 @@ async fn a_changed_fact_replaces_the_known_one() {
 }
 
 #[tokio::test]
+async fn a_correction_dotori_noted_down_itself_still_ends_the_fact_it_corrects() {
+    let mut setup = Setup::new();
+    setup.owner("도자기 공방은 3월 18일에 시작했어").await;
+    let wrong = Scripted::answering(json!([
+        { "text": "도자기 공방을 3월 18일에 시작했다", "scope": "life", "evidence": ["m1"] }
+    ]));
+    setup.extraction(&wrong).batch().await.expect("read");
+    let message = setup.owner("아 공방 시작한 날은 3월 17일이야").await;
+    assert_ne!(setup.unread().await, 0);
+    setup
+        .memory
+        .add_fact(NewFact {
+            text: String::from("공방 수업 시작일은 3월 17일이다"),
+            valid_from_ms: 1_767_400_000_000,
+            source: FactSource::Told,
+            about: vec![named("organization", "Pottery House")],
+            mentions: Vec::new(),
+            evidence: vec![message],
+            style: fact_style::STYLE,
+        })
+        .await
+        .expect("told");
+    let model = Scripted::new(|request| {
+        let id = |text: &str| {
+            let line = request
+                .input
+                .lines()
+                .find(|line| line.starts_with("<fact id=") && line.contains(text))
+                .expect("shown");
+            line.split('"').nth(1).expect("id").to_owned()
+        };
+        Ok(json!({ "facts": [{
+            "text": "도자기 공방을 3월 17일에 시작했다",
+            "scope": "life",
+            "evidence": ["m1"],
+            "replaces": id("3월 18일"),
+            "known": id("3월 17일")
+        }] })
+        .to_string())
+    });
+
+    setup.extraction(&model).batch().await.expect("read");
+
+    let facts = setup.facts("도자기 공방 시작").await;
+    assert_eq!(facts.len(), 2, "{facts:?}");
+    for fact in facts {
+        assert_eq!(fact.valid_to_ms.is_some(), fact.text.contains("18일"));
+    }
+}
+
+#[tokio::test]
 async fn a_message_that_leaves_out_what_changed_shows_the_fact_the_line_before_it_names() {
     let mut setup = Setup::new();
     setup.owner("도자기 공방 수업은 화요일이야").await;

@@ -14,6 +14,7 @@ use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::tool::Ends;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::routine::Web;
+use dotori_memory::Memory;
 
 use crate::channel_slots::ChannelSlots;
 use crate::check_tools::CheckToolbox;
@@ -70,6 +71,7 @@ pub(super) struct Turn {
     pub(super) desktops: Arc<Desktops>,
     pub(super) model: Arc<dyn Model>,
     pub(super) fleet: Arc<Fleet>,
+    pub(super) memory: Arc<Memory>,
     pub(super) asking: Arc<Asking>,
     pub(super) toolbox: Arc<dyn Toolbox>,
     pub(super) topics: Arc<crate::topics::Topics>,
@@ -144,6 +146,7 @@ impl Turn {
                     rest: Arc::new(Listing {
                         fleet: Arc::clone(&self.fleet),
                         record: self.returns.clone(),
+                        memory: Arc::clone(&self.memory),
                         rest: Arc::new(JobList {
                             handoff: Arc::clone(&self.handoff),
                             fleet: Arc::clone(&self.fleet),

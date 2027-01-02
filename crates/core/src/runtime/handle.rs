@@ -14,6 +14,7 @@ use crate::agent::Event;
 use crate::agent::Left;
 use crate::agent::heard_once;
 use crate::conversation::Entry;
+use crate::conversation::MessageRef;
 use crate::lock::locked;
 use crate::record::RecordError;
 use crate::runtime::AgentConfig;
@@ -326,6 +327,11 @@ pub struct Forgets {
 impl Forgets {
     pub async fn forget(&self, entries: Vec<Entry>) {
         let _ = self.tx.send(Event::Forgotten { entries }).await;
+    }
+
+    /// Drops the summaries made after `messages`, which had something attached that is erased.
+    pub async fn attachment_erased(&self, messages: Vec<MessageRef>) {
+        let _ = self.tx.send(Event::AttachmentErased { messages }).await;
     }
 }
 

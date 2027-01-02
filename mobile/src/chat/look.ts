@@ -1476,6 +1476,7 @@ function sheet(scheme: Scheme) {
       paddingLeft: spacing.group,
     },
     mark: {
+      flexShrink: 0,
       minWidth: spacing.md,
       color: palette.primary,
       ...typography.body,
