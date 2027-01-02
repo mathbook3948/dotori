@@ -118,6 +118,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: target/debug/xtask race-stop check
       - if: env.RACES != 'true'
+        uses: ./.github/actions/tests-temp
+      - if: env.RACES != 'true'
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           version: 2026.12.10
