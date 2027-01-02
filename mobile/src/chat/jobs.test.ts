@@ -54,6 +54,13 @@ test("a job says its latest step while it runs, and how it ended after", () => {
     running: true,
     stoppable: false,
   });
+  expect(going(JOB, { ...NOW, away: true }, 91_000)).toEqual({
+    said: words.jobAway,
+    took: null,
+    ink: "muted",
+    running: false,
+    stoppable: true,
+  });
   const stopped = {
     ...NOW,
     ended: { at: 11_000, finished: false, stopped: true },

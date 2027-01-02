@@ -1,3 +1,5 @@
+use dotori_core::record::RecordStore;
+
 use super::*;
 use dotori_memory::FactSource;
 use dotori_memory::MemoryConfig;
@@ -48,20 +50,25 @@ fn alone_a_job_runs_here_on_an_own_id_or_on_none_and_nowhere_otherwise() {
     assert_eq!(fleet.runs_on(Some("work-id")), None);
 }
 
+fn memory(folder: &std::path::Path) -> Arc<Memory> {
+    Memory::new(MemoryConfig {
+        record: folder.join("record"),
+        graph: folder.join("graph.rhizodb"),
+        dictionaries: folder.join("dictionaries"),
+        embedding: None,
+        follows: false,
+        read_only: false,
+    })
+}
+
 #[tokio::test]
 async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids() {
     let folder = dotori_testing::folder("fleet");
     let fleet = Arc::new(Fleet::default());
     let listing = Listing {
         fleet: Arc::clone(&fleet),
-        memory: Memory::new(MemoryConfig {
-            record: folder.join("record"),
-            graph: folder.join("graph.rhizodb"),
-            dictionaries: folder.join("dictionaries"),
-            embedding: None,
-            follows: false,
-            read_only: false,
-        }),
+        record: SqliteStore::new(folder.join("returns"), "pc"),
+        memory: memory(&folder),
         rest: Arc::new(Nothing),
     };
 
@@ -90,6 +97,61 @@ async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids(
     assert_eq!(
         listing.run(call("read_file")).await.expect("ran"),
         ToolOutput::from("ran read_file")
+    );
+}
+
+#[tokio::test]
+async fn a_listed_provider_says_how_its_newest_job_went_over_an_older_failure() {
+    let fleet = Arc::new(Fleet::default());
+    fleet.set_own(vec![listed("home", "Home"), listed("new", "New")]);
+    let record = SqliteStore::new(dotori_testing::folder("fleet-last"), "pc");
+    let listing = Listing {
+        fleet,
+        record: record.clone(),
+        memory: memory(&dotori_testing::folder("fleet-last-memory")),
+        rest: Arc::new(Nothing),
+    };
+    let returned = |outcome| Record {
+        at: std::time::SystemTime::now(),
+        entry: Entry::SubSessionReturned {
+            spec: dotori_core::sub_session::SubSessionSpec {
+                provider: Some(String::from("home")),
+                ..Default::default()
+            },
+            outcome,
+            session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
+            ran: None,
+        },
+        topic: None,
+    };
+    let rows = async || -> Value {
+        let told = listing.run(call(LIST_PROVIDERS)).await.expect("listed");
+        serde_json::from_str(&told.text).expect("json")
+    };
+
+    let failed = SubSessionOutcome::Failed(String::from("no such model"));
+    record.append(vec![returned(failed)]).await.expect("kept");
+    let listed = rows().await;
+    assert_eq!(
+        listed[0]["last_job"],
+        json!({ "ago": "under a minute", "finished": false, "why": "no such model" })
+    );
+    assert!(listed[1].get("last_job").is_none(), "{listed}");
+
+    let cut = SubSessionOutcome::Failed(String::from(dotori_core::sub_session::CUT_OFF));
+    record
+        .append(vec![
+            returned(SubSessionOutcome::Finished(String::from("done"))),
+            returned(SubSessionOutcome::Stopped(String::from("stopped"))),
+            returned(SubSessionOutcome::Failed(String::from("stopped"))),
+            returned(cut),
+        ])
+        .await
+        .expect("kept");
+    assert_eq!(
+        rows().await[0]["last_job"],
+        json!({ "ago": "under a minute", "finished": true })
     );
 }
 

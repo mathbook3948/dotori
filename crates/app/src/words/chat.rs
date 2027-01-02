@@ -387,6 +387,8 @@ pub(crate) struct Chat {
     pub(crate) job_finished: &'static str,
     pub(crate) job_stopped: &'static str,
     pub(crate) job_stopping: &'static str,
+    /// The PC that runs it is out of reach.
+    pub(crate) job_away: &'static str,
     pub(crate) job_failed: &'static str,
     /// The coding agent's plan had no usage left, and no time to come is known when it has some.
     pub(crate) job_no_model: &'static str,
@@ -774,6 +776,7 @@ pub(crate) const KOREAN: Chat = Chat {
     job_finished: "완료했어요",
     job_stopped: "중지했어요",
     job_stopping: "중지하고 있어요",
+    job_away: "PC와 연결이 끊겼어요",
     job_failed: "완료하지 못했어요",
     job_no_model: "고른 모델을 쓸 수 없어요. 설정에서 바꿔 주세요.",
     job_limited: "사용 한도에 걸렸어요",
@@ -1168,6 +1171,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     job_finished: "Done",
     job_stopped: "Stopped",
     job_stopping: "Stopping",
+    job_away: "The PC is disconnected",
     job_failed: "Couldn't finish",
     job_no_model: "The chosen model isn't available. Change it in settings.",
     job_limited: "Hit the usage limit",

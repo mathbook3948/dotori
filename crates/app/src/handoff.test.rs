@@ -1908,6 +1908,86 @@ mod linked {
     }
 
     #[tokio::test]
+    async fn a_job_on_a_pc_out_of_reach_stops_at_once_and_ends_there_when_it_is_back() {
+        let (a, b) = pair("away-a", "away-b").await;
+        let job = SubSessionSpec {
+            id: String::from("job-away"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("away")
+        };
+        let records = Arc::new(SqliteStore::new(a.folder.join("agent"), "pc"));
+        let handed = Record {
+            at: SystemTime::now(),
+            entry: Entry::Acted {
+                actions: vec![Action::Delegate(job.clone())],
+                answered: 0,
+                trace: None,
+                more: false,
+            },
+            topic: None,
+        };
+        records.append(vec![handed]).await.expect("kept");
+        let (agent, mut read) = serving(&a, Arc::clone(&records)).await;
+        let dropped = Arc::new(AtomicBool::new(false));
+        b.runner
+            .handoff
+            .start(job.clone(), Arc::new(Forever(Arc::clone(&dropped))));
+        until("a sees the job run", || {
+            a.app.jobs_now().iter().any(|now| now.id == "job-away")
+        })
+        .await;
+        assert!(!a.app.jobs_now()[0].away);
+        let following =
+            tokio::spawn(Arc::clone(&a.runner.handoff.delegated).follow_reach(a.linked.clone()));
+
+        a.linked.hub.hang_up_all();
+        until("the card says its PC is away", || a.app.jobs_now()[0].away).await;
+        following.abort();
+        assert_eq!(a.runner.handoff.stop("job-away").await, Ok(Stopping::Later));
+        let outcome = time::timeout(Duration::from_secs(10), read.recv())
+            .await
+            .expect("the agent hears in time")
+            .expect("an outcome");
+        assert!(
+            matches!(outcome, SubSessionOutcome::Stopped(_)),
+            "{outcome:?}"
+        );
+        let now = a.app.jobs_now()[0].clone();
+        assert!(now.ended.is_some_and(|end| end.stopped) && !now.away);
+        assert!(goings(&a).await.is_empty());
+        assert!(!dropped.load(Ordering::SeqCst), "b has not heard yet");
+
+        let returned = Entry::SubSessionReturned {
+            spec: job,
+            outcome,
+            session: None,
+            files: ResultFiles::default(),
+            ran: None,
+        };
+        let asking = Arc::new(Asking::new(
+            crate::settings::Asked::default(),
+            Arc::new(Nothing),
+            Arc::clone(&b.app),
+            crate::room_cards::RoomCards::new(Arc::clone(&b.app)).0,
+        ));
+        let (arrive, arrivals) = mpsc::unbounded_channel();
+        arrive
+            .send(Record {
+                at: SystemTime::now(),
+                entry: returned,
+                topic: None,
+            })
+            .expect("b gets the record");
+        drop(arrive);
+        let route = Route::new(None, String::from("집"));
+        b.runner.handoff.show_late(arrivals, &asking, &route).await;
+        until("b ends its agent", || dropped.load(Ordering::SeqCst)).await;
+        assert!(b.runner.handoff.running().is_empty(), "and tells no result");
+        agent.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn stopping_a_job_no_linked_pc_runs_never_says_it_stops() {
         let (a, _b) = pair("ghost-a", "ghost-b").await;
         let handoff = &a.runner.handoff;

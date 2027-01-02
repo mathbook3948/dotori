@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
 use dotori_core::llm::Model;
@@ -63,6 +64,7 @@ pub(super) struct Turn {
     pub(super) vault: Arc<Vault>,
     pub(super) checks: Arc<dyn CheckToolbox>,
     pub(super) runs: Arc<dyn RunRecord>,
+    pub(super) returns: SqliteStore,
     pub(super) decision: Arc<DecisionChannel>,
     pub(super) topic_channel: Arc<TopicChannel>,
     pub(super) records: Arc<dyn RecordStore>,
@@ -143,6 +145,7 @@ impl Turn {
                     outbound: Arc::clone(&self.outbound),
                     rest: Arc::new(Listing {
                         fleet: Arc::clone(&self.fleet),
+                        record: self.returns.clone(),
                         memory: Arc::clone(&self.memory),
                         rest: Arc::new(JobList {
                             handoff: Arc::clone(&self.handoff),

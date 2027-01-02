@@ -349,6 +349,7 @@ pub(crate) async fn serve(
     };
     let records = open_record(&home)?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
+    let returns = records.clone();
     let before = Arc::new(Recorded::new(records.clone()));
     let turn = Arc::default();
     let routines = Routines::of(&home);
@@ -895,6 +896,7 @@ pub(crate) async fn serve(
         handoff.bring_files_with(Arc::clone(&files));
         handoff.link(linked.clone(), Arc::clone(&records));
         delegated.link(linked.clone());
+        tokio::spawn(Arc::clone(&delegated).follow_reach(linked.clone()));
         fleet.link(linked.clone());
         desktops.link(linked.clone());
         pc_tools.link(linked.clone());
@@ -1068,6 +1070,7 @@ pub(crate) async fn serve(
         vault: Arc::clone(&vault),
         checks: Arc::clone(&checks),
         runs: Arc::clone(&runs),
+        returns: returns.clone(),
         decision: Arc::clone(&decision),
         topic_channel: Arc::clone(&topic_channel),
         records: Arc::clone(&records),

@@ -118,7 +118,7 @@ fn add_steps(row: &mut Value, going: &JobNow, now: i64) {
     row["steps_so_far"] = json!(going.count);
 }
 
-fn lasted(ms: i64) -> String {
+pub(crate) fn lasted(ms: i64) -> String {
     let minutes = ms / 60_000;
     match (minutes / 60, minutes % 60) {
         (..=0, ..=0) => String::from("under a minute"),

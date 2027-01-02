@@ -114,7 +114,10 @@ fn dotori_tool(named: &str) -> Option<&str> {
 fn browses(tool: &str) -> bool {
     tool.ends_with("_page")
         || tool.ends_with("_tab")
-        || matches!(tool, "screenshot" | "act" | "fill" | "upload")
+        || matches!(
+            tool,
+            "run_in_browser" | "screenshot" | "act" | "fill" | "upload"
+        )
 }
 
 fn of_dotori(tool: &str, input: &Value) -> Option<Step> {

@@ -16,6 +16,7 @@ use dotori_core::record::Marked;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use dotori_core::record::RecordStore;
+use dotori_core::sub_session::CUT_OFF;
 use rusqlite::Connection;
 use rusqlite::OpenFlags;
 use rusqlite::OptionalExtension;
@@ -190,6 +191,36 @@ impl SqliteStore {
                     .map_err(fail)?;
                 if found.is_some() {
                     return Ok(found);
+                }
+            }
+            Ok(None)
+        })
+        .await
+    }
+
+    /// The newest result of a job that the sub-session provider `provider` was handed, on
+    /// whichever PC it ran, leaving out the jobs that were stopped and those whose dotori quit, as
+    /// they say nothing of the provider.
+    pub async fn last_returned(&self, provider: &str) -> Result<Option<Record>, RecordError> {
+        let provider = provider.to_owned();
+        self.with(move |book, folder, _| {
+            for year in years(folder)?.into_iter().rev() {
+                let found: Option<String> = book
+                    .year(folder, year)?
+                    .query_row(
+                        "SELECT line FROM records WHERE kind = 'sub_task_returned' \
+                         AND json_extract(line, '$.entry.spec.provider') = ?1 \
+                         AND json_extract(line, '$.entry.stopped') IS NOT TRUE \
+                         AND json_extract(line, '$.entry.result.failed') IS NOT ?2 \
+                         AND json_extract(line, '$.entry.result.failed') IS NOT 'stopped' \
+                         ORDER BY id DESC LIMIT 1",
+                        [provider.as_str(), CUT_OFF],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(fail)?;
+                if let Some(line) = found {
+                    return parse(&line).map(Some).map_err(fail);
                 }
             }
             Ok(None)

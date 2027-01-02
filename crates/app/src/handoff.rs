@@ -133,6 +133,9 @@ pub(crate) enum Stopping {
     Here,
     /// It ran on another PC, which said it ends now.
     There,
+    /// The PC that runs it is out of reach. The job counts as stopped from now on, and that PC ends
+    /// it once it is back and reads so in the record.
+    Later,
 }
 
 /// Why no job took a stop or words.
@@ -407,10 +410,45 @@ impl Handoff {
         }
         let word = json!({ "kind": STOP, "job": job });
         let answer = self.ask_there(job, &word, STOP_WAIT, LocalStop::Absent);
-        match answer.await? {
-            LocalStop::Stopping => Ok(Stopping::There),
-            LocalStop::Ending | LocalStop::Absent => Err(NoJob::Ended),
+        match answer.await {
+            Ok(LocalStop::Stopping) => Ok(Stopping::There),
+            Ok(LocalStop::Ending | LocalStop::Absent) => Err(NoJob::Ended),
+            Err(NoJob::Unreachable) if self.stop_out_of_reach(job).await => Ok(Stopping::Later),
+            Err(why) => Err(why),
         }
+    }
+
+    async fn stop_out_of_reach(self: &Arc<Self>, job: &str) -> bool {
+        let open = self.open_jobs().await.unwrap_or_default();
+        let away = open
+            .into_iter()
+            .find(|open| open.spec.card_id() == job && matches!(open.going, Going::OutOfReach(_)));
+        let Some(away) = away else {
+            return false;
+        };
+        self.remote.lock().expect("unpoisoned").remove(job);
+        self.asked
+            .lock()
+            .expect("unpoisoned")
+            .retain(|_, asked| asked.spec != away.spec);
+        let stopped = SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST));
+        self.end_unstarted(away.spec, stopped, true);
+        true
+    }
+
+    fn stopped_elsewhere(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
+        let mut running = self.running.lock().expect("unpoisoned");
+        running.retain(|run| {
+            if run.spec != *spec || run.work.is_none() {
+                return true;
+            }
+            run.settling.abort();
+            if let Some(work) = &run.work {
+                work.abort();
+            }
+            self.delegated.ended(spec, outcome);
+            false
+        });
     }
 
     /// Says `words` to the job whose card id is `job`, wherever it runs. It counts as told only
@@ -788,6 +826,9 @@ impl Handoff {
                     files,
                     ran,
                 } => {
+                    if matches!(outcome, SubSessionOutcome::Stopped(_)) {
+                        self.stopped_elsewhere(&spec, &outcome);
+                    }
                     let reply = SubSessionReply {
                         outcome,
                         session,
@@ -887,13 +928,21 @@ impl Handoff {
     }
 
     fn fail_quietly(self: &Arc<Self>, spec: SubSessionSpec, why: String) {
+        self.end_unstarted(spec, SubSessionOutcome::Failed(why), false);
+    }
+
+    fn end_unstarted(
+        self: &Arc<Self>,
+        spec: SubSessionSpec,
+        outcome: SubSessionOutcome,
+        on_card: bool,
+    ) {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let handoff = Arc::clone(self);
         let running = spec.clone();
         let mut held = self.running.lock().expect("unpoisoned");
-        let outcome = SubSessionOutcome::Failed(why);
         let task = tokio::spawn(async move {
-            handoff.settle(id, spec, outcome.into(), false).await;
+            handoff.settle(id, spec, outcome.into(), on_card).await;
         });
         held.push(Run {
             id,
@@ -1285,11 +1334,18 @@ impl HandedOff {
         if let (Some(job), Some(ask)) = (job, ask)
             && let Some((linked, _)) = self.handoff.peers.get()
         {
-            let answer = self.handoff.stop_here(job);
-            linked.hub.send(
-                &heard.public_key,
-                json!({ "kind": STOP_ANSWERED, "ask": ask, "answer": answer }),
-            );
+            let (handoff, hub) = (Arc::clone(&self.handoff), Arc::clone(&linked.hub));
+            let (job, asker) = (job.to_owned(), heard.public_key.clone());
+            let mut answer = self.handoff.stop_here(&job);
+            tokio::spawn(async move {
+                if answer == LocalStop::Absent && handoff.stop_out_of_reach(&job).await {
+                    answer = LocalStop::Stopping;
+                }
+                hub.send(
+                    &asker,
+                    json!({ "kind": STOP_ANSWERED, "ask": ask, "answer": answer }),
+                );
+            });
         }
     }
 
@@ -1426,6 +1482,12 @@ async fn stop_job(handoff: &Arc<Handoff>, input: &StopInput) -> Result<String, S
         Ok(Stopping::There) => Ok(format!(
             "Job `{job}` is stopping on the PC that runs it. Its result arrives as a message of \
              its own."
+        )),
+        Ok(Stopping::Later) => Ok(format!(
+            "The PC that runs job `{job}` is not connected now. The job counts as stopped from \
+             now on, and that PC ends it once it is connected again. Until then it may still \
+             work there, but no result of it arrives. Its stopped result arrives as a message of \
+             its own, and the work can then be handed to another PC as a new job."
         )),
         Err(_) if job.is_empty() => Err(String::from("job must not be empty")),
         Err(why @ NoJob::Unreachable) => Err(format!(

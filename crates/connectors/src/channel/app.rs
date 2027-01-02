@@ -696,6 +696,20 @@ impl AppChannel {
         });
     }
 
+    /// Marks each job still going as away or not, as `away` says of the PC that runs it. `away` is
+    /// asked while no other news of a job can be taken, so the last mark made is the true one.
+    pub fn jobs_away(&self, away: impl Fn(&str) -> bool) {
+        self.hub.jobs.send_if_modified(|jobs| {
+            let mut changed = false;
+            for job in jobs.values_mut() {
+                let gone = job.ended.is_none() && job.on.as_deref().is_some_and(&away);
+                changed |= job.away != gone;
+                job.away = gone;
+            }
+            changed
+        });
+    }
+
     /// How each job this PC knows of goes now.
     pub fn jobs_now(&self) -> Vec<JobNow> {
         self.hub.jobs.borrow().values().cloned().collect()
