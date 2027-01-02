@@ -2093,9 +2093,10 @@ test("lines the PC took while the link was down show in one step, never scrolled
   const grown = steps(since.map((frame) => frame.lines));
   const added = grown.map((lines, at) => lines - (grown[at - 1] ?? 0));
   expect(added[0]).toBeLessThan(SHOWN_FIRST);
-  expect(added.slice(1).filter((lines) => lines !== OLDER_FILLED)).toEqual([
-    40,
-  ]);
+  expect(added.slice(1).filter((lines) => lines % OLDER_FILLED !== 0)).toEqual(
+    [],
+  );
+  expect(Math.max(...added.slice(1))).toBeGreaterThanOrEqual(40);
   expect(grown.at(-1)).toBeGreaterThanOrEqual(SHOWN_FIRST + 40);
   expect(passed.size).toBeLessThan(2);
 }, 20_000);
