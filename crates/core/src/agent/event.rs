@@ -22,6 +22,7 @@ use crate::tool::ToolCallId;
 use crate::tool::ToolError;
 use crate::tool::ToolOutput;
 use crate::tool::Toolbox;
+use crate::tool::reads;
 
 /// How the words of a reply stand to the calls beside them, by place among its actions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,6 +32,9 @@ pub(crate) struct Beside {
     /// The last call that waits for the owner. Words before it say why the owner is asked, so
     /// they go out before its card shows.
     pub(crate) card_at: Option<usize>,
+    /// Something in the reply reaches the owner, hands work off or may change something, so more
+    /// came of it than reading.
+    pub(crate) acts: bool,
 }
 
 impl Beside {
@@ -39,8 +43,10 @@ impl Beside {
         let mut beside = Beside::default();
         for (n, action) in actions.iter().enumerate() {
             let Action::UseTool(call) = action else {
+                beside.acts = true;
                 continue;
             };
+            beside.acts |= !reads(&call.name) && !toolbox.only_reads(call);
             let (waits, holds) = (toolbox.waits_for_owner(call), toolbox.holds_words(call));
             if waits {
                 beside.card_at = Some(n);
@@ -64,6 +70,16 @@ pub(crate) enum Event {
         incoming: Incoming,
         at: SystemTime,
         host: Option<String>,
+    },
+    /// dotori's own timer asks the assistant to look for something to bring up. It is turned down
+    /// while anything is under way, and given up when the owner speaks before it did anything.
+    /// `ack` hears whether it was done.
+    CheckIn {
+        channel: ChannelId,
+        incoming: Incoming,
+        at: SystemTime,
+        host: Option<String>,
+        ack: u64,
     },
     ModelDone {
         call: CallId,

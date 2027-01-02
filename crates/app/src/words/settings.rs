@@ -168,6 +168,7 @@ pub(crate) struct Settings {
     pub(crate) theme: &'static str,
     pub(crate) theme_overridden: &'static str,
     /// The section of the browser the agent drives.
+    pub(crate) checks_in: &'static str,
     pub(crate) browser_title: &'static str,
     pub(crate) choose_path: &'static str,
     pub(crate) browser_not_a_file: &'static str,
@@ -462,6 +463,7 @@ pub(crate) const KOREAN: Settings = Settings {
     search: "검색",
     zone_title: "시간대",
     zone_about: "루틴이 이 시간대에 맞춰 실행돼요",
+    checks_in: "챙길 일 먼저 알려주기",
     models_need_address: "주소를 입력하면 서버의 모델을 불러와요",
     models_need_key: "키를 입력하면 모델을 불러와요",
     models_asking: "서버에서 모델을 불러오고 있어요",
@@ -809,6 +811,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     search: "Search",
     zone_title: "Time zone",
     zone_about: "Routines run in this time zone.",
+    checks_in: "Bring up what needs attention",
     models_need_address: "Enter the address and I'll load the server's models.",
     models_need_key: "Enter the key and I'll load the models.",
     models_asking: "Loading the server's models.",

@@ -353,7 +353,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 place: message.address.place.as_str().to_owned(),
                 sender_id: message.sender.id.as_str().to_owned(),
                 sender_name: message.sender.name.clone(),
-                owner: message.sender.role != Role::Other,
+                owner: !matches!(message.sender.role, Role::CheckIn | Role::Other),
                 content: message.content.as_str().to_owned(),
                 attachments: message
                     .content
@@ -662,10 +662,10 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                 sender: Sender {
                     id: ExternalUserId::new(message.sender_id),
                     name: message.sender_name,
-                    role: if message.owner {
-                        Role::on(&channel(&message.channel)?)
-                    } else {
-                        Role::Other
+                    role: match Role::on(&channel(&message.channel)?) {
+                        Role::CheckIn => Role::CheckIn,
+                        role if message.owner => role,
+                        _ => Role::Other,
                     },
                 },
                 content: Content::received(

@@ -21,6 +21,13 @@ pub(crate) const AFTER_A_CUT_OFF_CALL: &str = "Do not make it again unless you f
     check and find that it was not done. If you cannot check, tell the owner what may or may not \
     have been done and leave it at that. Only a call that just reads can simply be made again.";
 
+/// What the model reads for a call that goes on while the owner is answered.
+pub(crate) const STILL_RUNS: &str = "the owner wrote while this call ran, and it still runs.";
+
+/// How the model goes on beside a call that still runs.
+pub(crate) const BESIDE_A_RUNNING_CALL: &str = "Answer the owner now. What comes of this call \
+    arrives later as another result of it, so do not make it again.";
+
 pub(crate) const HELD_AT_STOP: &str = "held back until the calls beside it were done, and dotori \
     stopped first";
 
@@ -50,6 +57,16 @@ pub(crate) fn cut_off(conversation: &[Entry], toolbox: &dyn Toolbox) -> Vec<Entr
     let Some((reply, actions, _)) = last_reply(conversation) else {
         return Vec::new();
     };
+    let unknown = |call: ToolCallId| Entry::ToolReturned {
+        call,
+        result: Err(Told::happened(CUT_OFF_CALL)
+            .next(AFTER_A_CUT_OFF_CALL)
+            .into()),
+    };
+    let mut cut: Vec<Entry> = running_beside(conversation)
+        .into_iter()
+        .map(unknown)
+        .collect();
     let calls: Vec<&ToolCall> = actions.iter().filter_map(Action::tool_call).collect();
     let open: Vec<&ToolCall> = calls
         .iter()
@@ -61,17 +78,9 @@ pub(crate) fn cut_off(conversation: &[Entry], toolbox: &dyn Toolbox) -> Vec<Entr
         })
         .collect();
     if open.is_empty() {
-        return Vec::new();
+        return cut;
     }
-    let mut cut: Vec<Entry> = open
-        .into_iter()
-        .map(|call| Entry::ToolReturned {
-            call: call.id.clone(),
-            result: Err(Told::happened(CUT_OFF_CALL)
-                .next(AFTER_A_CUT_OFF_CALL)
-                .into()),
-        })
-        .collect();
+    cut.extend(open.into_iter().map(|call| unknown(call.id.clone())));
     let told = conversation[reply..].iter().any(
         |entry| matches!(entry, Entry::DeliveryFailed { detail, .. } if detail == HELD_AT_STOP),
     );
@@ -88,6 +97,20 @@ pub(crate) fn cut_off(conversation: &[Entry], toolbox: &dyn Toolbox) -> Vec<Entr
         }));
     }
     cut
+}
+
+fn running_beside(conversation: &[Entry]) -> Vec<ToolCallId> {
+    let mut running: Vec<ToolCallId> = Vec::new();
+    for entry in conversation {
+        let Entry::ToolReturned { call, result } = entry else {
+            continue;
+        };
+        running.retain(|open| open != call);
+        if still_runs(result) {
+            running.push(call.clone());
+        }
+    }
+    running
 }
 
 /// Whether the last turn stopped before the model had its say, by the same rule that calls the
@@ -205,8 +228,14 @@ pub(super) fn is_cut_off(result: &Result<ToolOutput, ToolError>) -> bool {
     matches!(result, Err(error) if error.detail == CUT_OFF_CALL)
 }
 
+fn still_runs(result: &Result<ToolOutput, ToolError>) -> bool {
+    matches!(result, Err(error) if error.detail == STILL_RUNS)
+}
+
 fn is_last(result: &Result<ToolOutput, ToolError>) -> bool {
-    !is_cut_off(result) && !matches!(result, Ok(output) if output.running.is_some())
+    !is_cut_off(result)
+        && !still_runs(result)
+        && !matches!(result, Ok(output) if output.running.is_some())
 }
 
 /// Whether a result of `call` in `conversation` left more to come, so one after it came late.

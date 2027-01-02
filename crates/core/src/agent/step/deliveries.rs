@@ -10,6 +10,8 @@ use crate::message::Address;
 use crate::message::Place;
 use crate::message::TOPIC;
 
+use super::give_up_looking;
+
 /// A delivery that is over, sent or not.
 pub(super) struct Delivered {
     pub(super) thread: ThreadRef,
@@ -43,29 +45,30 @@ pub(super) fn on_delivery_done(
                 .err()
                 .is_none_or(|error| shown_though_unsent(address, &error.detail))
     });
+    let mut effects = Vec::new();
     if let Err(error) = result {
+        effects = give_up_looking(state);
+        let ts = state.topic_mut(&topic);
         ts.conversation.push(Entry::DeliveryFailed {
             thread,
             text: text.clone(),
             detail: error.detail,
         });
     }
-    shown
-        .map(|address| {
-            Effect::Show(Traffic {
-                topic,
-                address: Address {
-                    channel: address.channel,
-                    place,
-                },
-                who: String::from("dotori"),
-                text,
-                files,
-                before_card,
-            })
+    effects.extend(shown.map(|address| {
+        Effect::Show(Traffic {
+            topic,
+            address: Address {
+                channel: address.channel,
+                place,
+            },
+            who: String::from("dotori"),
+            text,
+            files,
+            before_card,
         })
-        .into_iter()
-        .collect()
+    }));
+    effects
 }
 
 pub(super) fn on_channel_ended(
@@ -73,6 +76,7 @@ pub(super) fn on_channel_ended(
     channel: ChannelId,
     result: Result<(), ChannelError>,
 ) -> Vec<Effect> {
+    let effects = give_up_looking(state);
     state
         .topic_mut(&None)
         .conversation
@@ -80,5 +84,5 @@ pub(super) fn on_channel_ended(
             channel,
             detail: result.err().map(|error| error.detail),
         });
-    Vec::new()
+    effects
 }

@@ -11,6 +11,7 @@ use crate::sub_session::SubSessionReply;
 use crate::sub_session::SubSessionSpec;
 
 use super::absorb;
+use super::give_up_looking;
 
 pub(super) fn on_sub_session_done(
     state: &mut AgentState,
@@ -23,11 +24,13 @@ pub(super) fn on_sub_session_done(
     let Some(spec) = state.topic_mut(&topic).sub_sessions.remove(&sub_session) else {
         return Vec::new();
     };
+    let mut effects = give_up_looking(state);
     state
         .topic_mut(&topic)
         .conversation
         .push(returned(spec, reply));
-    absorb(state, &topic, Arrival::Joins)
+    effects.extend(absorb(state, &topic, Arrival::Joins));
+    effects
 }
 
 pub(super) fn on_returned(
@@ -66,12 +69,13 @@ pub(super) fn on_returned(
         state.subs.remove(&id);
         state.topic_mut(&topic).sub_sessions.remove(&id);
     }
+    let mut effects = give_up_looking(state);
     let ts = state.topic_mut(&topic);
     ts.conversation.push(returned(spec, reply));
     if !record {
         ts.flushed = ts.conversation.len();
     }
-    let mut effects = vec![Effect::Acknowledge(ack, true)];
+    effects.push(Effect::Acknowledge(ack, true));
     effects.extend(absorb(state, &topic, Arrival::Joins));
     effects
 }
@@ -86,11 +90,13 @@ pub(super) fn on_away(state: &mut AgentState, spec: SubSessionSpec, pc: String) 
     if state.stopping || !untold {
         return Vec::new();
     }
+    let mut effects = give_up_looking(state);
     state
         .topic_mut(&topic)
         .conversation
         .push(Entry::SubSessionAway { spec, pc });
-    absorb(state, &topic, Arrival::Joins)
+    effects.extend(absorb(state, &topic, Arrival::Joins));
+    effects
 }
 
 fn told_away(conversation: &[Entry], spec: &SubSessionSpec) -> bool {

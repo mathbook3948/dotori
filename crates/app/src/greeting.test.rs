@@ -111,3 +111,28 @@ fn the_window_shows_the_greeting_as_a_reply_and_never_the_note() {
     };
     assert_eq!(shown(slack.clone()), Some(slack));
 }
+
+#[test]
+fn the_window_shows_what_a_check_in_brings_up_as_a_reply_and_never_its_notice() {
+    let traffic = |who: &str| ToWindow::Traffic {
+        channel: String::from(CHECK_IN),
+        place: String::from(CHECK_IN),
+        who: who.to_owned(),
+        text: String::from("내일 치과 예약이 있어요"),
+        at: 7,
+        files: vec![String::from("/tmp/a.pdf")],
+        came: None,
+        before_card: false,
+    };
+
+    assert_eq!(
+        shown(traffic("dotori")),
+        Some(ToWindow::Reply {
+            files: vec![String::from("/tmp/a.pdf")],
+            text: String::from("내일 치과 예약이 있어요"),
+            at: 7,
+            before_card: false,
+        })
+    );
+    assert_eq!(shown(traffic(CHECK_IN)), None);
+}

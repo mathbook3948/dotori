@@ -56,6 +56,8 @@ use crate::browser_route::RunsJob;
 use crate::browsers::Browsers;
 use crate::channel_slots::ChannelSlots;
 use crate::channel_states;
+use crate::check_in::Overheard;
+use crate::check_in::Talk;
 use crate::check_tools::CheckToolbox;
 use crate::check_tools::DaemonCheckToolbox;
 use crate::confirm::Asking;
@@ -765,6 +767,11 @@ pub(crate) async fn serve(
         store: records,
         activity: Arc::clone(&activity),
     });
+    let talk = Arc::new(Talk::default());
+    let records: Arc<dyn RecordStore> = Arc::new(Overheard {
+        store: records,
+        talk: Arc::clone(&talk),
+    });
     recall.keep_in(Arc::clone(&records));
     let files = FileRelay::new(Places {
         work: home.work(),
@@ -1075,6 +1082,7 @@ pub(crate) async fn serve(
         decision: Arc::clone(&decision),
         topic_channel: Arc::clone(&topic_channel),
         records: Arc::clone(&records),
+        talk,
         desktops: Arc::clone(&desktops),
         model: Arc::clone(&model),
         fleet: Arc::clone(&fleet),
