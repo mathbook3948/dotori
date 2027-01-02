@@ -389,8 +389,6 @@ fn check(path: &Path, reads: i64) -> Result<Connection, String> {
     Ok(connection)
 }
 
-/// Takes the triggers and views out of a file that came from outside, as they would run with what
-/// dotori writes or reads.
 fn without_code(connection: &Connection) -> rusqlite::Result<()> {
     let found: Vec<(String, String)> = connection
         .prepare("SELECT type, name FROM sqlite_schema WHERE type IN ('trigger', 'view')")?
