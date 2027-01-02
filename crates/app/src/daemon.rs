@@ -69,6 +69,7 @@ use crate::desktop::Desktops;
 use crate::document;
 use crate::door;
 use crate::door::Name;
+use crate::erased;
 use crate::extraction;
 use crate::extraction::Activity;
 use crate::extraction::Extraction;
@@ -494,6 +495,15 @@ pub(crate) async fn serve(
         copies: Arc::clone(&forget_copies),
         agent: Arc::clone(&forget_agent),
     });
+    erased::follow(
+        &memory,
+        erased::Holders {
+            recall: Arc::clone(&recall),
+            store: records.clone(),
+            copies: Arc::clone(&forget_copies),
+            agent: Arc::clone(&forget_agent),
+        },
+    );
     let keeper = Arc::new(Shelf {
         skills: Arc::clone(&skills),
         vault: Arc::clone(&vault),

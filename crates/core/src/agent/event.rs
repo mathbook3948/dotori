@@ -9,6 +9,7 @@ use crate::agent::left::Left;
 use crate::channel::ChannelError;
 use crate::conversation::Action;
 use crate::conversation::Entry;
+use crate::conversation::MessageRef;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
 use crate::llm::ModelError;
@@ -126,6 +127,11 @@ pub(crate) enum Event {
     /// Records the owner erased, which must leave the conversation too.
     Forgotten {
         entries: Vec<Entry>,
+    },
+    /// The owner erased what was attached to `messages`. They stay, and the summaries made after
+    /// them, which may tell it, leave the conversation.
+    AttachmentErased {
+        messages: Vec<MessageRef>,
     },
     /// The owner asks to call the model again after it failed in `topic`.
     Retry {

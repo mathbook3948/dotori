@@ -686,6 +686,7 @@ impl Memory {
                 .is_empty();
             if held {
                 self.owe(vec![Redo::Erase { id: id.to_owned() }])?;
+                self.tell_erased(vec![id.to_owned()]);
             }
             return Ok(held);
         }
@@ -693,10 +694,12 @@ impl Memory {
         let mut tx = graph.begin_write()?;
         let erased = graph::erase_facts(&mut tx, &[id.to_owned()])?;
         tx.commit().map_err(fail)?;
-        if erased {
+        let any = !erased.is_empty();
+        self.tell_erased(erased);
+        if any {
             self.compacted(&mut state)?;
         }
-        Ok(erased)
+        Ok(any)
     }
 }
 
