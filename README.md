@@ -10,7 +10,7 @@ A personal assistant that remembers what you tell it and gets things done for yo
 Talk to it in its chat window or from Slack, Telegram, or Discord, and it picks up the same conversation. It remembers what you tell it, gets things done on your PC and the web, does what is safe on its own, and holds back from anything that could do harm.
 
 <p align="center">
-  <img src=".github/assets/chat.png" width="800" alt="The dotori chat window. dotori finds the title of a book a friend recommended and asks before it runs a shell command.">
+  <img src=".github/assets/demo.webp" width="800" alt="dotori at work. Two jobs go to two channels at once, a phone asks the office PC for a weekly report, and a rain alert comes at 7 am to someone who bikes to work.">
 </p>
 
 ## Getting started
