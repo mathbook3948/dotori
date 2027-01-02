@@ -24,6 +24,8 @@ use gpui::px;
 use gpui::relative;
 use gpui::size;
 
+use crate::window::topped::Widest;
+
 /// Which edge of its room a [`hug`] keeps to when it is narrower than the room.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Edge {
@@ -60,6 +62,8 @@ pub(crate) fn hug(
         content: hasher.finish(),
         edge,
         fills: false,
+        least: px(0.),
+        widest: None,
         style: StyleRefinement::default().w_full(),
         child: child.into_any_element(),
     }
@@ -71,6 +75,8 @@ pub(crate) struct Hug {
     content: u64,
     edge: Edge,
     fills: bool,
+    least: Pixels,
+    widest: Option<Widest>,
     style: StyleRefinement,
     child: AnyElement,
 }
@@ -80,6 +86,24 @@ impl Hug {
     pub(crate) fn filling_once_wrapped(mut self) -> Self {
         self.fills = true;
         self
+    }
+
+    /// Is never narrower than `least`, as far as the room goes.
+    pub(crate) fn at_least(mut self, least: Pixels) -> Self {
+        self.least = least;
+        self
+    }
+
+    /// Tells `widest`, each time the hug is drawn, how wide `child` came out.
+    pub(crate) fn telling(mut self, widest: &Widest) -> Self {
+        self.widest = Some(widest.clone());
+        self
+    }
+
+    fn tell(&self, width: Pixels) {
+        if let Some(widest) = &self.widest {
+            widest.take_in(width);
+        }
     }
 }
 
@@ -142,7 +166,7 @@ impl Element for Hug {
         });
         let mut fit = Style::default();
         if let Some(fitted) = fitted {
-            fit.size.width = fitted.width.into();
+            fit.size.width = fitted.width.max(self.least).into();
             fit.max_size.width = relative(1.).into();
         }
         let fit = window.request_layout(fit, [child], cx);
@@ -174,6 +198,7 @@ impl Element for Hug {
             && (fitted.content, fitted.room, fitted.rem, fitted.scale) == key
         {
             let width = window.layout_bounds(laid.fit).size.width;
+            self.tell(width);
             window.with_element_offset(point(self.edge.shift(room, width), px(0.)), |window| {
                 self.child.prepaint(window, cx);
             });
@@ -217,7 +242,9 @@ impl Element for Hug {
             };
             ((), Some(fitted))
         });
+        let width = width.max(self.least).min(room);
         layout_at(f32::from(width), window, cx);
+        self.tell(width);
         window.with_element_offset(point(self.edge.shift(room, width), px(0.)), |window| {
             self.child.prepaint(window, cx);
         });

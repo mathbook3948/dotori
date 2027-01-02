@@ -27,6 +27,8 @@ use crate::window::parts::COPIED_FOR;
 use crate::window::screen::CardShown;
 use crate::window::skeleton::Awaited;
 use crate::window::tests::click;
+use crate::window::tokens::ATTACHMENT_FILE;
+use crate::window::tokens::QUOTE_LEAST;
 use crate::words::of;
 use crate::words::speak;
 
@@ -5623,23 +5625,30 @@ fn a_message_shows_what_it_answers_and_leads_back_to_it(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn an_answer_is_as_wide_as_its_own_words_and_ends_where_its_quote_does(cx: &mut TestAppContext) {
+fn a_quote_is_as_wide_as_the_words_or_files_under_it(cx: &mut TestAppContext) {
     let (_view, cx, wired) = open(cx);
-    let said = |text: &str, quote: Option<&str>, files: &[&str]| {
+    let quote = QuoteForm::new(SpeakerForm::Dotori, &"9시에 회의가 있어요 ".repeat(20), 0);
+    let answer = |text: &str, files: &[&str]| {
         Update::Event(ToWindow::Owner {
             text: String::from(text),
             files: files.iter().map(|file| String::from(*file)).collect(),
-            quote: quote.map(|words| QuoteForm::new(SpeakerForm::Dotori, words, 0)),
+            quote: Some(quote.clone()),
             at: 0,
         })
     };
-    let long = "9시에 회의가 있어요 ".repeat(20);
     for update in [
         Update::Connected,
-        said("응", None, &[]),
-        said("응", Some(&long), &[]),
-        said("응", Some("네"), &[]),
-        said("", Some(&long), &["/tmp/회의.pdf"]),
+        answer("응", &[]),
+        answer("", &["/tmp/회의.pdf"]),
+        answer("응", &["/tmp/회의.pdf"]),
+        answer("", &["/tmp/회의.pdf", "/tmp/발표.pdf"]),
+        answer("", &["/tmp/회의.pdf", "/tmp/발표.pdf", "/tmp/예산.pdf"]),
+        Update::Event(ToWindow::Owner {
+            text: String::from("응"),
+            files: Vec::new(),
+            quote: None,
+            at: 0,
+        }),
         Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
@@ -5647,29 +5656,38 @@ fn an_answer_is_as_wide_as_its_own_words_and_ends_where_its_quote_does(cx: &mut 
     cx.simulate_resize(size(px(880.), px(1600.)));
     cx.run_until_parked();
 
-    let plain = cx.debug_bounds("owner-0").expect("the bubble is drawn");
-    for (quoted, owner) in [("quoted-1", "owner-1"), ("quoted-2", "owner-2")] {
+    let two = 2. * ATTACHMENT_FILE + 8.;
+    for (quoted, line, width) in [
+        ("quoted-0", "body-0", QUOTE_LEAST),
+        ("quoted-1", "body-1", ATTACHMENT_FILE),
+        ("quoted-2", "body-2", ATTACHMENT_FILE),
+        ("quoted-3", "body-3", two),
+        ("quoted-4", "body-4", two),
+    ] {
         let quote = cx.debug_bounds(quoted).expect("the quote is drawn");
-        let bubble = cx.debug_bounds(owner).expect("the bubble is drawn");
-        assert_eq!(bubble.size, plain.size, "{owner} hugs its words");
-        assert_eq!(bubble.right(), plain.right(), "{owner}");
-        assert_eq!(quote.right(), bubble.right(), "{quoted}");
-        assert_eq!(quote.bottom(), bubble.top(), "{quoted} is above it");
-    }
-    let room = cx.debug_bounds("body-1").expect("the line is drawn");
-    for quoted in ["quoted-1", "quoted-3"] {
-        let quote = cx.debug_bounds(quoted).expect("the quote is drawn");
-        assert_eq!(quote.right(), room.right(), "{quoted}");
+        let line = cx.debug_bounds(line).expect("the line is drawn");
+        assert_eq!(quote.size.width, px(width), "{quoted}");
         assert_eq!(
-            quote.size.width,
-            room.size.width * 0.8,
-            "{quoted} loses its letters where a bubble would wrap"
+            quote.right(),
+            line.right(),
+            "{quoted} keeps to the end edge"
+        );
+        assert_eq!(quote.top(), line.top(), "{quoted} is above the message");
+        assert!(
+            line.left() > px(0.),
+            "the conversation stands in from the window"
         );
     }
-    let short = cx.debug_bounds("quoted-2").expect("the quote is drawn");
+    let short = cx.debug_bounds("owner-0").expect("the bubble is drawn");
+    assert_eq!(
+        short.size.width,
+        px(QUOTE_LEAST),
+        "a bubble shorter than the least quote widens to it"
+    );
+    let plain = cx.debug_bounds("owner-5").expect("the bubble is drawn");
     assert!(
-        short.size.width < room.size.width * 0.5,
-        "a short quote takes only its own words"
+        plain.size.width < px(QUOTE_LEAST),
+        "a bubble that answers nothing hugs its words"
     );
 }
 
