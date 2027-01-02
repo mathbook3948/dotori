@@ -1,7 +1,8 @@
 //! Seals a stream with a password. The key is Argon2id of the password and a random salt, and the
 //! stream is sealed in chunks of one size with XChaCha20-Poly1305 as the STREAM construction does:
 //! each chunk's nonce holds its number and whether it is the last, so a chunk that was changed,
-//! moved, left out or cut off at the end does not open.
+//! moved, left out or cut off at the end does not open. Each chunk also vouches for the header that
+//! stands open beside the stream, so nothing opens once that was changed.
 
 use std::io;
 use std::io::Write;
@@ -16,6 +17,7 @@ use chacha20poly1305::KeyInit;
 use chacha20poly1305::XChaCha20Poly1305;
 use chacha20poly1305::XNonce;
 use chacha20poly1305::aead::Aead;
+use chacha20poly1305::aead::Payload;
 use dotori_secret::Secret;
 use serde::Serialize;
 
@@ -87,18 +89,20 @@ fn nonce(prefix: &[u8; PREFIX_BYTES], count: u32, last: bool) -> XNonce {
 pub(super) struct Sealing<W: Write> {
     out: W,
     cipher: XChaCha20Poly1305,
+    header: Vec<u8>,
     prefix: [u8; PREFIX_BYTES],
     count: u32,
     held: Vec<u8>,
 }
 
 impl<W: Write> Sealing<W> {
-    pub(super) fn new(key: &Secret<Key>, mut out: W) -> Result<Self, String> {
+    pub(super) fn new(key: &Secret<Key>, header: Vec<u8>, mut out: W) -> Result<Self, String> {
         let prefix = random()?;
         out.write_all(&prefix).map_err(|error| error.to_string())?;
         Ok(Self {
             out,
             cipher: XChaCha20Poly1305::new(key.expose().into()),
+            header,
             prefix,
             count: 0,
             held: Vec::with_capacity(CHUNK),
@@ -108,7 +112,13 @@ impl<W: Write> Sealing<W> {
     fn seal(&mut self, last: bool) -> io::Result<()> {
         let sealed = self
             .cipher
-            .encrypt(&nonce(&self.prefix, self.count, last), self.held.as_slice())
+            .encrypt(
+                &nonce(&self.prefix, self.count, last),
+                Payload {
+                    msg: &self.held,
+                    aad: &self.header,
+                },
+            )
             .map_err(|_| io::Error::other("a part of the backup could not be sealed"))?;
         self.out.write_all(&sealed)?;
         self.held.clear();

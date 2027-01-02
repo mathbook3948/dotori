@@ -80,13 +80,17 @@ pub(crate) fn export(
         sealed: lock,
     };
     let fail = |error: io::Error| format!("{}: {error}", to.display());
-    write_json(&mut out, ABOUT, &about).map_err(fail)?;
+    let about = serde_json::to_vec(&about).map_err(|error| fail(error.into()))?;
+    out.start_file(ABOUT, options(CompressionMethod::Deflated))
+        .map_err(io::Error::from)
+        .and_then(|()| out.write_all(&about))
+        .map_err(fail)?;
     match key {
         None => gathered.write(&mut out).map_err(fail)?,
         Some(key) => {
             out.start_file(SEALED, options(CompressionMethod::Stored))
                 .map_err(|error| fail(error.into()))?;
-            let mut inner = ZipWriter::new_stream(Sealing::new(&key, &mut out)?);
+            let mut inner = ZipWriter::new_stream(Sealing::new(&key, about, &mut out)?);
             gathered.write(&mut inner).map_err(fail)?;
             write_json(&mut inner, VAULT, &secrets.unwrap_or_default()).map_err(fail)?;
             inner
@@ -207,11 +211,14 @@ impl Gathered {
             return Ok(false);
         }
         let to = self.place(under, &name_of(from)?)?;
-        let connection = Connection::open_with_flags(from, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        let copy = to
+            .to_str()
+            .ok_or_else(|| format!("{} is no path SQLite can write to", to.display()))?;
+        let connection = Connection::open_with_flags(from, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|error| format!("{}: {error}", from.display()))?;
         connection
             .busy_timeout(BUSY)
-            .and_then(|()| connection.execute("VACUUM INTO ?1", [to.to_string_lossy()]))
+            .and_then(|()| connection.execute("VACUUM INTO ?1", [copy]))
             .map_err(|error| format!("{}: {error}", from.display()))?;
         Ok(true)
     }

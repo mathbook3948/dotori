@@ -200,7 +200,7 @@ fn a_password_seals_everything_and_lets_the_vault_in() {
     assert_eq!(outside.keys().collect::<Vec<_>>(), ["about.json", "sealed"]);
 
     let key = key_of("paper lantern", &about(&outside));
-    let inside = entries(&opened(&key, &outside[SEALED]).expect("opened"));
+    let inside = entries(&opened(&key, &outside[ABOUT], &outside[SEALED]).expect("opened"));
     assert_eq!(
         inside.keys().collect::<Vec<_>>(),
         without(&["about.json", "sealed"])
@@ -216,7 +216,7 @@ fn a_password_seals_everything_and_lets_the_vault_in() {
     );
 
     let wrong = key_of("paper lamp", &about(&outside));
-    assert!(opened(&wrong, &outside[SEALED]).is_none());
+    assert!(opened(&wrong, &outside[ABOUT], &outside[SEALED]).is_none());
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn a_removed_secret_leaves_no_trace_in_the_backup() {
         .expect("removed");
     let outside = entries(&pc.export(Some("paper lantern")));
     let key = key_of("paper lantern", &about(&outside));
-    let inside = entries(&opened(&key, &outside[SEALED]).expect("opened"));
+    let inside = entries(&opened(&key, &outside[ABOUT], &outside[SEALED]).expect("opened"));
     assert_eq!(inside[VAULT], b"[]");
 }
 
