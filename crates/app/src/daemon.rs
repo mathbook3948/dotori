@@ -946,7 +946,10 @@ pub(crate) async fn serve(
     let copied = heard.as_ref().map(|hearing| Arc::clone(&hearing.copies));
     if let Some(copies) = &copied {
         let _ = forget_copies.set(Arc::clone(copies));
-        tokio::spawn(hearing::drop_forgotten(Arc::clone(copies), memory));
+        tokio::spawn(hearing::drop_forgotten(
+            Arc::clone(copies),
+            Arc::clone(&memory),
+        ));
         let (handoff, arrivals) = (Arc::clone(&handoff), copies.arrivals());
         let (asking, route) = (Arc::clone(&asking), Arc::clone(&route));
         tokio::spawn(async move { handoff.show_late(arrivals, &asking, &route).await });
@@ -1071,6 +1074,7 @@ pub(crate) async fn serve(
         desktops: Arc::clone(&desktops),
         model: Arc::clone(&model),
         fleet: Arc::clone(&fleet),
+        memory: Arc::clone(&memory),
         asking: Arc::clone(&asking),
         toolbox: Arc::clone(&toolbox),
         topics: Arc::clone(&topics),

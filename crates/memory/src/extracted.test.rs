@@ -41,6 +41,7 @@ fn said(config: &MemoryConfig, rows: &[(&str, i64, &str, &str)]) {
 
 fn found(text: &str, evidence: &[&str], replaces: Option<&str>) -> Extracted {
     Extracted {
+        known: None,
         replaces: replaces.map(str::to_owned),
         fact: NewFact {
             text: text.to_owned(),
@@ -264,6 +265,128 @@ async fn a_fact_replaces_one_in_force_and_never_one_that_ended() {
     let ended = memory.facts(std::slice::from_ref(&seoul)).expect("facts");
     assert_eq!(ended[0].valid_to_ms, Some(5_000));
     assert_eq!(memory.facts(&busan).expect("facts")[0].valid_to_ms, None);
+}
+
+#[tokio::test]
+async fn a_known_fact_that_already_says_the_change_takes_the_place_of_the_old_one() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("o1", 1_000, "owner", "엄마는 서울에 사셔"),
+            ("o2", 9_000, "owner", "엄마 부산으로 이사 가셨어"),
+        ],
+    );
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    let seoul = memory
+        .keep_extracted(
+            all(&["o1"]),
+            vec![found("엄마는 서울에 산다", &["o1"], None)],
+        )
+        .await
+        .expect("kept")
+        .remove(0);
+    let busan = memory
+        .add_fact(NewFact {
+            source: FactSource::Told,
+            about: Vec::new(),
+            evidence: all(&["o1"]),
+            ..found("어머니 댁은 부산이다", &[], None).fact
+        })
+        .await
+        .expect("told");
+
+    let kept = memory
+        .keep_extracted(
+            all(&["o2"]),
+            vec![Extracted {
+                known: Some(busan.clone()),
+                ..found("엄마는 부산에 산다", &["o2"], Some(&seoul))
+            }],
+        )
+        .await
+        .expect("kept");
+
+    assert_eq!(kept, std::slice::from_ref(&busan));
+    let facts = memory.facts(&[seoul, busan]).expect("facts");
+    assert_eq!(facts[0].valid_to_ms, Some(5_000));
+    assert_eq!(facts[1].valid_to_ms, None);
+    assert_eq!(facts[1].text, "어머니 댁은 부산이다");
+    assert_eq!(facts[1].evidence, ["o1", "o2"]);
+    assert_eq!(facts[1].about, ["엄마"]);
+}
+
+#[tokio::test]
+async fn a_fact_replaced_by_one_true_before_it_ends_as_it_began() {
+    let config = config();
+    said(&config, &[("o1", 1_000, "owner", "엄마는 부산에 사셔")]);
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    let fact = async |text: &str, valid_from_ms| {
+        memory
+            .add_fact(NewFact {
+                valid_from_ms,
+                evidence: all(&["o1"]),
+                ..found(text, &[], None).fact
+            })
+            .await
+            .expect("put")
+    };
+    let busan = fact("어머니 댁은 부산이다", 2_000).await;
+    let seoul = fact("엄마는 서울에 산다", 7_000).await;
+
+    memory
+        .keep_extracted(
+            all(&["o1"]),
+            vec![Extracted {
+                known: Some(busan),
+                ..found("엄마는 부산에 산다", &["o1"], Some(&seoul))
+            }],
+        )
+        .await
+        .expect("kept");
+
+    let facts = memory.facts(&[seoul]).expect("facts");
+    assert_eq!(facts[0].valid_from_ms, 7_000);
+    assert_eq!(facts[0].valid_to_ms, Some(7_000));
+}
+
+#[tokio::test]
+async fn a_change_is_put_anew_when_the_known_fact_that_says_it_is_gone() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("o1", 1_000, "owner", "엄마는 서울에 사셔"),
+            ("o2", 9_000, "owner", "엄마 부산으로 이사 가셨어"),
+        ],
+    );
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    let seoul = memory
+        .keep_extracted(
+            all(&["o1"]),
+            vec![found("엄마는 서울에 산다", &["o1"], None)],
+        )
+        .await
+        .expect("kept")
+        .remove(0);
+
+    let kept = memory
+        .keep_extracted(
+            all(&["o2"]),
+            vec![Extracted {
+                known: Some(String::from("gone")),
+                ..found("엄마는 부산에 산다", &["o2"], Some(&seoul))
+            }],
+        )
+        .await
+        .expect("kept");
+
+    let facts = memory.facts(&[seoul, kept[0].clone()]).expect("facts");
+    assert_eq!(facts[0].valid_to_ms, Some(5_000));
+    assert_eq!(facts[1].text, "엄마는 부산에 산다");
 }
 
 #[tokio::test]
