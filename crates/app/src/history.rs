@@ -22,6 +22,7 @@ use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
 use dotori_core::record::Record;
+use dotori_core::runtime::shown_though_unsent;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -259,10 +260,17 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 detail: detail.clone(),
                 at,
             })),
-            Entry::DeliveryFailed { thread, text, .. } => {
-                if let Some(n) = said
-                    .iter()
-                    .rposition(|(to, words, _)| to == thread && *words == text.as_str())
+            Entry::DeliveryFailed {
+                thread,
+                text,
+                detail,
+            } => {
+                if !threads
+                    .get(thread)
+                    .is_some_and(|address| shown_unsent(address, detail))
+                    && let Some(n) = said
+                        .iter()
+                        .rposition(|(to, words, _)| to == thread && *words == text.as_str())
                 {
                     let (_, _, line) = said.remove(n);
                     lines[line] = None;
@@ -376,6 +384,11 @@ pub(crate) fn told(
             before_card: false,
         })
     }
+}
+
+/// Whether words that did not reach `address`, for the reason `detail`, are shown all the same.
+pub(crate) fn shown_unsent(address: &Address, detail: &str) -> bool {
+    address.channel.as_str() != APP && shown_though_unsent(address, detail)
 }
 
 /// When `record` was made, in milliseconds since the Unix epoch.

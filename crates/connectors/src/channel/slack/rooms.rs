@@ -198,7 +198,7 @@ pub(crate) fn spoken(
     })
 }
 
-fn at_ms(ts: &str) -> Option<i64> {
+pub(super) fn at_ms(ts: &str) -> Option<i64> {
     let (seconds, part) = ts.split_once('.').unwrap_or((ts, "0"));
     let seconds: i64 = seconds.parse().ok()?;
     let millis: i64 = format!("{part:0<3}")[..3].parse().ok()?;
@@ -242,13 +242,13 @@ impl SlackChannel {
         let (messages, older) = match thread {
             Some(thread) => self
                 .api
-                .replies(&channel, thread, before.as_deref(), limit)
+                .replies(&channel, thread, before.as_deref(), None, limit)
                 .await
                 .map_err(unread)?,
             None => {
                 let (mut messages, older) = self
                     .api
-                    .history(&channel, before.as_deref(), limit)
+                    .history(&channel, before.as_deref(), None, limit)
                     .await
                     .map_err(unread)?;
                 messages.reverse();

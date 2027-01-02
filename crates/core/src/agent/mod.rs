@@ -6,6 +6,7 @@ mod left;
 mod state;
 mod step;
 mod threads;
+mod unsent;
 
 #[cfg(test)]
 pub(crate) use cut::CUT_OFF_CALL;
@@ -25,3 +26,4 @@ pub(crate) use state::AgentState;
 pub(crate) use state::Ended;
 pub(crate) use state::heard_once;
 pub(crate) use step::step;
+pub use unsent::shown_though_unsent;

@@ -1,12 +1,15 @@
 //! The Bot API's update and message JSON: reading what the owner wrote or pressed, and the
 //! message, keyboard and pieces a card or a long answer becomes.
 
+use std::time::SystemTime;
+
 use dotori_core::markdown;
 use dotori_core::markdown::Measure;
 use serde_json::Value;
 use serde_json::json;
 
 use crate::channel::card::Card;
+use crate::channel::earlier::at_ms;
 use crate::channel::mention;
 
 use super::BUTTONS;
@@ -42,6 +45,7 @@ pub(crate) struct Arrived {
     pub(crate) name: String,
     pub(crate) text: String,
     pub(crate) files: Vec<Sent>,
+    pub(crate) at: SystemTime,
 }
 
 /// A file sent with a message, by the id the bot fetches it with.
@@ -58,12 +62,13 @@ pub(crate) struct Sent {
 pub(crate) fn read(update: &Value, owner: i64, bot: &Bot, since: i64) -> Option<Arrived> {
     let message = update.get("message")?;
     let from = message.get("from")?;
+    let sent = message.get("date").and_then(Value::as_i64).unwrap_or(0);
     if from.get("id").and_then(Value::as_i64)? != owner
         || from.get("is_bot").and_then(Value::as_bool) == Some(true)
         || message.get("forward_origin").is_some()
         || message.get("forward_from").is_some()
         || message.get("via_bot").is_some()
-        || message.get("date").and_then(Value::as_i64).unwrap_or(0) < since
+        || sent < since
     {
         return None;
     }
@@ -72,7 +77,7 @@ pub(crate) fn read(update: &Value, owner: i64, bot: &Bot, since: i64) -> Option<
         .or_else(|| message.get("caption"))
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let files = sent(message);
+    let files = files(message);
     if text.trim().is_empty() && files.is_empty() {
         return None;
     }
@@ -103,6 +108,7 @@ pub(crate) fn read(update: &Value, owner: i64, bot: &Bot, since: i64) -> Option<
             name,
             text: text.to_owned(),
             files,
+            at: at_ms(sent.saturating_mul(1000)),
         }),
         "group" | "supergroup" => {
             let (mentioned, rest) = without_mention(text, &bot.username);
@@ -122,6 +128,7 @@ pub(crate) fn read(update: &Value, owner: i64, bot: &Bot, since: i64) -> Option<
                 name,
                 text: rest,
                 files,
+                at: at_ms(sent.saturating_mul(1000)),
             })
         }
         _ => None,
@@ -130,7 +137,7 @@ pub(crate) fn read(update: &Value, owner: i64, bot: &Bot, since: i64) -> Option<
 
 /// The files a message carries, each under the name the owner would see: a photo at its largest
 /// size, and a voice note, video note or file without a name under one for its kind.
-pub(crate) fn sent(message: &Value) -> Vec<Sent> {
+pub(crate) fn files(message: &Value) -> Vec<Sent> {
     let mut files = Vec::new();
     let largest_photo = message
         .get("photo")

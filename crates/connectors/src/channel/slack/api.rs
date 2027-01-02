@@ -209,12 +209,13 @@ impl Api {
         Ok(reply.get("channel").cloned().unwrap_or(Value::Null))
     }
 
-    /// At most `limit` of the latest messages in `channel`, or of those before `latest`, newest
-    /// first, and whether there are older ones.
+    /// At most `limit` of the latest messages in `channel`, or of those before `latest` and after
+    /// `oldest`, newest first, and whether there are older ones.
     pub(crate) async fn history(
         &self,
         channel: &str,
         latest: Option<&str>,
+        oldest: Option<&str>,
         limit: usize,
     ) -> Result<(Vec<Value>, bool), ApiError> {
         let mut url = format!(
@@ -223,6 +224,9 @@ impl Api {
         );
         if let Some(latest) = latest {
             url.push_str(&format!("&latest={latest}&inclusive=false"));
+        }
+        if let Some(oldest) = oldest {
+            url.push_str(&format!("&oldest={oldest}"));
         }
         let reply = self
             .call("conversations.history", || {
@@ -233,13 +237,14 @@ impl Api {
     }
 
     /// The last `keep` messages of the thread `thread` in `channel`, or of those before
-    /// `latest`, oldest first, and whether older ones were left out. Slack gives a thread from
+    /// `latest` and after `oldest`, oldest first, and whether older ones were left out. Slack gives a thread from
     /// its start, so every page is read to reach its end.
     pub(crate) async fn replies(
         &self,
         channel: &str,
         thread: &str,
         latest: Option<&str>,
+        oldest: Option<&str>,
         keep: usize,
     ) -> Result<(Vec<Value>, bool), ApiError> {
         let mut url = format!(
@@ -248,6 +253,9 @@ impl Api {
         );
         if let Some(latest) = latest {
             url.push_str(&format!("&latest={latest}&inclusive=false"));
+        }
+        if let Some(oldest) = oldest {
+            url.push_str(&format!("&oldest={oldest}"));
         }
         let mut kept = Vec::new();
         let mut older = false;

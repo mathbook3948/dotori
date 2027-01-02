@@ -7,6 +7,7 @@ use std::sync::Arc;
 use dotori_connectors::channel::card::Cards;
 use dotori_connectors::channel::discord::DiscordChannel;
 use dotori_connectors::channel::discord::DiscordConfig;
+use dotori_connectors::channel::earlier::HeardBefore;
 use dotori_connectors::channel::slack::SlackChannel;
 use dotori_connectors::channel::slack::SlackConfig;
 use dotori_connectors::channel::telegram::TelegramChannel;
@@ -428,13 +429,14 @@ impl Settings {
     pub(crate) fn channels(
         &self,
         key: impl Fn(&str) -> Option<Secret<String>>,
+        before: &Arc<dyn HeardBefore>,
     ) -> (Vec<Arc<dyn Cards>>, Vec<String>) {
         let mut channels = Vec::new();
         let mut off = Vec::new();
         for (name, built) in [
-            ("Slack", self.slack_channel(&key)),
-            ("Telegram", self.telegram_channel(&key)),
-            ("Discord", self.discord_channel(&key)),
+            ("Slack", self.slack_channel(&key, before)),
+            ("Telegram", self.telegram_channel(&key, before)),
+            ("Discord", self.discord_channel(&key, before)),
         ] {
             match built {
                 Ok(built) => channels.extend(built),
@@ -447,6 +449,7 @@ impl Settings {
     fn telegram_channel(
         &self,
         key: &impl Fn(&str) -> Option<Secret<String>>,
+        before: &Arc<dyn HeardBefore>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(telegram) = &self.telegram else {
             return Ok(Vec::new());
@@ -456,14 +459,16 @@ impl Settings {
             .ok_or("give your Telegram user id in the settings window")?;
         let token =
             key(TELEGRAM_KEY).ok_or("give the Telegram bot token in the settings window")?;
-        let channel = TelegramChannel::new(TelegramConfig::new(token, owner, only_owner))
-            .map_err(|error| error.detail)?;
+        let mut config = TelegramConfig::new(token, owner, only_owner);
+        config.before = Arc::clone(before);
+        let channel = TelegramChannel::new(config).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
     }
 
     fn discord_channel(
         &self,
         key: &impl Fn(&str) -> Option<Secret<String>>,
+        before: &Arc<dyn HeardBefore>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(discord) = &self.discord else {
             return Ok(Vec::new());
@@ -475,14 +480,16 @@ impl Settings {
             .filter(|owner| discord_id(owner))
             .ok_or("give your Discord user id in the settings window")?;
         let token = key(DISCORD_KEY).ok_or("give the Discord bot token in the settings window")?;
-        let channel = DiscordChannel::new(DiscordConfig::new(token, owner, only_owner))
-            .map_err(|error| error.detail)?;
+        let mut config = DiscordConfig::new(token, owner, only_owner);
+        config.before = Arc::clone(before);
+        let channel = DiscordChannel::new(config).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
     }
 
     fn slack_channel(
         &self,
         key: &impl Fn(&str) -> Option<Secret<String>>,
+        before: &Arc<dyn HeardBefore>,
     ) -> Result<Vec<Arc<dyn Cards>>, String> {
         let Some(slack) = &self.slack else {
             return Ok(Vec::new());
@@ -495,12 +502,13 @@ impl Settings {
         let token = |name: &str, what: &str| {
             key(name).ok_or_else(|| format!("give the Slack {what} in the settings window"))
         };
-        let config = SlackConfig::new(
+        let mut config = SlackConfig::new(
             token(SLACK_APP_KEY, "app token")?,
             token(SLACK_BOT_KEY, "bot token")?,
             owner.trim(),
             only_owner,
         );
+        config.before = Arc::clone(before);
         let channel = SlackChannel::new(config).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
     }

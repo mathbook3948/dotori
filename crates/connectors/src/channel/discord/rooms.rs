@@ -225,10 +225,10 @@ impl DiscordChannel {
             return Ok(known);
         }
         let opened = self
-            .call(
+            .patiently(
                 Method::POST,
                 "/users/@me/channels",
-                Some(json!({ "recipient_id": self.owner })),
+                json!({ "recipient_id": self.owner }),
             )
             .await?;
         let id = opened

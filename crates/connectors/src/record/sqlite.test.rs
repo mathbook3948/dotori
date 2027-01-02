@@ -1085,6 +1085,58 @@ async fn a_message_heard_in_a_place_is_known_by_its_id() {
     }
 }
 
+#[tokio::test]
+async fn what_was_heard_on_a_channel_is_told_by_place_with_what_was_erased() {
+    let store = SqliteStore::new(scratch(), "pc-1");
+    let now = SystemTime::now();
+    let said = |place: &str, id: &str| {
+        let mut heard = heard_in("slack", place, "말");
+        heard.at = now;
+        if let Entry::Heard { message, .. } = &mut heard.entry {
+            message.id = ExternalMessageId::new(id);
+        }
+        heard
+    };
+    let empty = store.earlier("slack", now).await.expect("looked");
+    assert!(empty.places.is_empty() && empty.erased.is_none());
+    let mut old = said("D1", "D1/0");
+    old.at = now - Duration::from_secs(30 * 24 * 60 * 60);
+    store.append(vec![old]).await.expect("appended");
+    store
+        .append(vec![
+            said("D1", "D1/1"),
+            said("C1/2", "C1/2"),
+            said("D1", "D1/3"),
+        ])
+        .await
+        .expect("appended");
+
+    let earlier = store.earlier("slack", now).await.expect("looked");
+
+    let pair = |place: &str, id: &str| (place.to_owned(), id.to_owned());
+    assert_eq!(earlier.places, [pair("D1", "D1/3"), pair("C1/2", "C1/2")]);
+    let mut heard: Vec<String> = earlier.heard.into_iter().collect();
+    heard.sort_unstable();
+    assert_eq!(heard, ["C1/2", "D1/1", "D1/3"]);
+    assert_eq!(earlier.erased, None);
+    let other = store.earlier("discord", now).await.expect("looked");
+    assert!(other.places.is_empty());
+
+    let sent = store.after("pc-1", "", 100, 1 << 20).await.expect("after");
+    let newest = sent.last().expect("kept").id.clone();
+    store
+        .forget(vec![newest], Vec::new())
+        .await
+        .expect("forgotten");
+    let earlier = store.earlier("slack", now).await.expect("looked");
+    assert_eq!(earlier.places[1], pair("D1", "D1/1"));
+    assert!(
+        earlier
+            .erased
+            .is_some_and(|at| at + Duration::from_secs(1) > now)
+    );
+}
+
 #[test]
 fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/record/sqlite");

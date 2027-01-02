@@ -11,6 +11,8 @@ use tokio::time;
 use crate::attachment;
 use crate::channel::card::Card;
 use crate::channel::card::Cards;
+use crate::channel::earlier::Told;
+use crate::channel::earlier::ago;
 use crate::llm::mock;
 
 use super::messages::Arrived;
@@ -70,6 +72,7 @@ fn the_owners_private_messages_are_heard_and_nobody_elses() {
             name: String::from("지민 박"),
             text: String::from("안녕"),
             files: Vec::new(),
+            at: UNIX_EPOCH + Duration::from_secs(1_000),
         }
     );
     assert_eq!(read(&message(7, private, "안녕"), OWNER, &bot(), 0), None);
@@ -990,4 +993,130 @@ async fn a_photo_that_may_have_gone_is_not_sent_again_as_a_document() {
         ),
         "nothing else was sent"
     );
+}
+
+#[tokio::test]
+async fn an_answer_that_finds_no_connection_goes_out_once_there_is_one() {
+    let (base, mut requests) = mock::serve_late(
+        Duration::from_millis(300),
+        vec![(200, r#"{"ok":true,"result":{}}"#)],
+    )
+    .await;
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
+    config.api_base = base;
+    let channel = TelegramChannel::new(config).expect("made");
+
+    channel
+        .deliver(
+            Place::new("42"),
+            Content::parse("다녀오세요").expect("words"),
+        )
+        .await
+        .expect("sent");
+
+    assert!(
+        requests
+            .recv()
+            .await
+            .expect("sent")
+            .body
+            .contains("다녀오세요")
+    );
+}
+
+async fn heard_of_kept(earlier: Earlier) -> Vec<(String, bool)> {
+    let chat = json!({ "id": OWNER, "type": "private" });
+    let kept: Vec<Value> = [
+        (5, 90, "지운 말"),
+        (6, 60, "놓친 말"),
+        (7, 50, "들은 말"),
+        (8, 0, "방금"),
+    ]
+    .into_iter()
+    .map(|(id, minutes, text)| {
+        let mut update = message(OWNER, chat.clone(), text);
+        update["message"]["message_id"] = json!(id);
+        update["message"]["date"] = json!(
+            ago(minutes)
+                .duration_since(UNIX_EPOCH)
+                .expect("after 1970")
+                .as_secs()
+        );
+        update
+    })
+    .collect();
+    let updates = json!({ "ok": true, "result": kept }).to_string();
+    let (base, _requests) = mock::serve(vec![
+        (200, r#"{"ok":true,"result":{"username":"dotori_bot"}}"#),
+        (200, Box::leak(updates.into_boxed_str())),
+    ])
+    .await;
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
+    config.api_base = base;
+    config.before = Arc::new(Told(earlier));
+    let channel = Arc::new(TelegramChannel::new(config).expect("made"));
+    let (tx, mut inbox) = mpsc::unbounded_channel();
+    tokio::spawn(async move { channel.run(Arc::new(Collect(tx))).await });
+    let mut heard = Vec::new();
+    while heard.last().is_none_or(|(text, _)| text != "방금") {
+        let message = time::timeout(WAIT, inbox.recv())
+            .await
+            .expect("in time")
+            .expect("heard");
+        heard.push((message.content.as_str().to_owned(), message.at.is_some()));
+    }
+    heard
+}
+
+#[tokio::test]
+async fn what_telegram_kept_while_dotori_was_off_is_heard_once() {
+    let heard = heard_of_kept(Earlier {
+        places: vec![(String::from("42"), String::from("42:4"))],
+        heard: [String::from("42:7")].into(),
+        erased: Some(ago(80)),
+        ..Earlier::default()
+    })
+    .await;
+
+    assert_eq!(
+        heard,
+        [
+            (String::from("놓친 말"), true),
+            (String::from("방금"), false)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_bot_connected_for_the_first_time_hears_nothing_from_before() {
+    assert_eq!(
+        heard_of_kept(Earlier::default()).await,
+        [(String::from("방금"), false)]
+    );
+}
+
+#[tokio::test]
+async fn an_answer_sent_but_never_confirmed_is_not_sent_again() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
+    config.api_base = format!("http://{}", listener.local_addr().expect("has address"));
+    let channel = TelegramChannel::new(config).expect("made");
+    let taken = tokio::spawn(async move {
+        let mut taken = 0;
+        while let Ok(accepted) = time::timeout(Duration::from_secs(2), listener.accept()).await {
+            let (mut stream, _) = accepted.expect("accepted");
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut [0; 4096]).await;
+            taken += 1;
+        }
+        taken
+    });
+
+    channel
+        .deliver(Place::new("42"), Content::parse("네").expect("words"))
+        .await
+        .expect_err("not confirmed");
+
+    assert_eq!(taken.await.expect("ran"), 1);
 }
