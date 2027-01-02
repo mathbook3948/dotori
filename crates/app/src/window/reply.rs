@@ -25,6 +25,8 @@ use crate::window::theme::Theme;
 use crate::window::tokens::MENU_ROW;
 use crate::window::tokens::MENU_WIDTH;
 use crate::window::tokens::MESSAGE_RADIUS;
+use crate::window::tokens::QUOTE;
+use crate::window::tokens::QUOTE_LAP;
 use crate::window::tokens::SMALL_BUTTON_ICON;
 use crate::words::words;
 
@@ -113,8 +115,20 @@ fn said(theme: &Theme, quote: &QuoteForm) -> Div {
         )
 }
 
-/// The line a sent message answers, shown above the message with the same corners.
-pub(super) fn quoted(
+/// The box of the line a sent message answers, which `said` fills. The message stands under it or,
+/// when it `laps`, lies over its bottom end, so the two can each be as wide as their own words.
+/// The part under the message is no part of `said`, so a press on the message never reaches it.
+pub(super) fn quoted(theme: &Theme, laps: bool, said: impl IntoElement) -> Div {
+    div()
+        .max_w(px(QUOTE))
+        .rounded(px(MESSAGE_RADIUS))
+        .bg(theme.bubble)
+        .when(laps, |quoted| quoted.pb(px(QUOTE_LAP + 4.)))
+        .child(said)
+}
+
+/// What [`quoted`] shows: who said the line and how it starts.
+pub(super) fn quoted_said(
     theme: &Theme,
     id: impl Into<SharedString>,
     quote: &QuoteForm,
@@ -130,7 +144,6 @@ pub(super) fn quoted(
         .px_3()
         .py_1p5()
         .rounded(px(MESSAGE_RADIUS))
-        .bg(theme.bubble)
         .cursor_pointer()
         .child(
             svg()
@@ -140,7 +153,7 @@ pub(super) fn quoted(
                 .size(px(SMALL_BUTTON_ICON))
                 .text_color(theme.muted),
         )
-        .child(said(theme, quote))
+        .child(said(theme, quote).flex_initial())
 }
 
 /// The line being answered, at the top of the composer, with what stops answering it at the end.

@@ -74,6 +74,14 @@ function lineSummary(
   return { head, label: `${by}, ${what}` };
 }
 
+function lapsItsQuote(line: Line, filesUnder: boolean) {
+  return (
+    line.quote !== null &&
+    line.text.trim() !== "" &&
+    (filesUnder || line.files.length === 0)
+  );
+}
+
 function LineContent({
   ref,
   line,
@@ -99,6 +107,7 @@ function LineContent({
   const whole = !blank && line.speaker !== "owner" && !isOneLine(line.blocks);
 
   const under = useWide() && (line.speaker !== "owner" || line.origin !== null);
+  const laps = lapsItsQuote(line, under);
   const files =
     line.files.length === 0 ? null : (
       <SentFiles
@@ -132,6 +141,7 @@ function LineContent({
       {line.quote === null ? null : (
         <Quoted
           quote={line.quote}
+          laps={laps}
           styles={styles}
           scheme={scheme}
           onQuote={onQuote}
@@ -144,6 +154,7 @@ function LineContent({
         blank={blank}
         whole={whole}
         pointed={pointed}
+        laps={laps}
         styles={styles}
       />
       {under ? files : null}
@@ -157,8 +168,10 @@ function Bubble({
   blank,
   whole,
   pointed,
+  laps,
   styles,
 }: {
+  readonly laps: boolean;
   readonly ref: Ref<ComponentRef<typeof View>>;
   readonly line: Line;
   readonly blank: boolean;
@@ -176,7 +189,7 @@ function Bubble({
             ? styles.ownerBubble
             : styles.assistantBubble,
         whole ? styles.assistantWhole : null,
-        blank || line.quote === null ? null : styles.answerBubble,
+        laps ? styles.lapping : null,
         pointed ? styles.lineWords : null,
       ]}
     >

@@ -29,8 +29,6 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
-use crate::window::topped::Widest;
-
 /// A row of words that wraps, with a space of its own font between them. Style it like a `div`;
 /// its own text style, such as a larger size, counts toward the space.
 pub(crate) fn words() -> Spaced {
@@ -85,23 +83,6 @@ fn holder(row: &mut StyleRefinement) -> Style {
     let mut style = Style::default();
     style.refine(&placed);
     style
-}
-
-impl Spaced {
-    /// Tells `widest`, each time the row is drawn, how far its pieces reach from end to end,
-    /// which is less than the row's own width once they wrap.
-    pub(crate) fn telling(mut self, widest: &Widest) -> Self {
-        let widest = widest.clone();
-        self.div = self.div.on_children_prepainted(move |pieces, _, _| {
-            if let Some(whole) = pieces
-                .into_iter()
-                .reduce(|whole, piece| whole.union(&piece))
-            {
-                widest.take_in(whole.size.width);
-            }
-        });
-        self
-    }
 }
 
 impl Styled for Spaced {
