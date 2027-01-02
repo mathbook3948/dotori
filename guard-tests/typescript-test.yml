@@ -44,7 +44,13 @@ invalid:
 id: no-comments-in-mobile
 valid:
   - "// ast-grep-ignore\nconst delay = 300;"
+  - "// react-doctor-disable-next-line react-doctor/async-await-in-loop\nawait next();"
 invalid:
+  - "// react-doctor-disable-next-line\nawait next();"
+  - "// react-doctor-disable-next-line react-doctor/async-await-in-loop because it is fine\nawait next();"
+  - "// react-doctor-disable-next-line react-doctor/async-await-in-loop, react-doctor/js-set-map-lookups\nawait next();"
+  - "// react-doctor-disable-line react-doctor/async-await-in-loop\nawait next();"
+  - "/* react-doctor-disable-next-line react-doctor/async-await-in-loop */\nawait next();"
   - '// send the line'
   - '/* later */ const a = 1;'
   - "// @ts-expect-error\nconst a: number = 'x';"

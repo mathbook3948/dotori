@@ -325,7 +325,6 @@ export function connectionStore(
       await connect();
       return;
     }
-    // ast-grep-ignore
     // react-doctor-disable-next-line react-doctor/async-defer-await
     const kept = await pairing.kept();
     if (!running || state.pc !== null) {

@@ -22,18 +22,19 @@ function lettersOf(text: string): readonly Letter[] {
   });
 }
 
-function startsOf(said: string, word: string, after = 0): readonly number[] {
-  const at = said.indexOf(word, after);
-  return at < 0 ? [] : [at, ...startsOf(said, word, at + word.length)];
-}
-
-function joined(places: readonly Mark[]): readonly Mark[] {
-  return places.reduce<readonly Mark[]>((kept, next) => {
-    const last = kept.at(-1);
-    return last?.to === next.from
-      ? [...kept.slice(0, -1), { from: last.from, to: next.to }]
-      : [...kept, next];
-  }, []);
+function foundIn(said: string, words: readonly string[]): ReadonlySet<number> {
+  const found = new Set<number>();
+  for (const word of words) {
+    let at = said.indexOf(word);
+    while (at >= 0) {
+      const end = at + word.length;
+      for (let one = at; one < end; one += 1) {
+        found.add(one);
+      }
+      at = said.indexOf(word, end);
+    }
+  }
+  return found;
 }
 
 export function placesOf(text: string, query: string): readonly Mark[] {
@@ -42,23 +43,16 @@ export function placesOf(text: string, query: string): readonly Mark[] {
     return [];
   }
   const letters = lettersOf(text);
-  const said = Array.from(text, lowOf).join("");
-  const found = new Set(
-    words.flatMap((word) =>
-      startsOf(said, word).flatMap((at) =>
-        Array.from({ length: word.length }, (_, by) => at + by),
-      ),
-    ),
+  const found = foundIn(Array.from(text, lowOf).join(""), words);
+  const inside = letters.map(({ at, size }) =>
+    size === 0
+      ? found.has(at - 1) && found.has(at)
+      : found.has(at) || found.has(at + size - 1),
   );
-  return joined(
-    letters.flatMap(({ from, at, size }, nth) => {
-      const inside =
-        size === 0
-          ? found.has(at - 1) && found.has(at)
-          : found.has(at) || found.has(at + size - 1);
-      return inside
-        ? [{ from, to: letters[nth + 1]?.from ?? text.length }]
-        : [];
-    }),
-  );
+  const firsts = letters.filter((_, nth) => inside[nth] && !inside[nth - 1]);
+  const afters = letters.filter((_, nth) => !inside[nth] && inside[nth - 1]);
+  return firsts.map(({ from }, nth) => ({
+    from,
+    to: afters[nth]?.from ?? text.length,
+  }));
 }

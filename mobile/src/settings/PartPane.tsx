@@ -49,17 +49,19 @@ type Group = {
 function groupsOf(rows: readonly SettingsRow[]): readonly Group[] {
   return rows.reduce<readonly Group[]>((groups, row) => {
     const last = groups.at(-1);
-    return last?.name === row.group
-      ? [...groups.slice(0, -1), { ...last, rows: [...last.rows, row] }]
-      : [
-          ...groups,
-          {
-            id: row.id,
-            name: row.group,
-            about: row.groupAbout ?? "",
-            rows: [row],
-          },
-        ];
+    if (last?.name === row.group) {
+      return [...groups.slice(0, -1), { ...last, rows: [...last.rows, row] }];
+    }
+    // react-doctor-disable-next-line react-doctor/no-spread-accumulator-in-reduce
+    return [
+      ...groups,
+      {
+        id: row.id,
+        name: row.group,
+        about: row.groupAbout ?? "",
+        rows: [row],
+      },
+    ];
   }, []);
 }
 
