@@ -383,8 +383,12 @@ impl Past {
         Ok(false)
     }
 
-    /// What dotori said in `said` that never reached its channel, as the thread and the words.
-    pub fn undelivered(&self, said: &Numbered) -> Result<Vec<(ThreadRef, String)>, RecordError> {
+    /// What dotori said in `said` that never reached its channel, as the thread, the words
+    /// and why.
+    pub fn undelivered(
+        &self,
+        said: &Numbered,
+    ) -> Result<Vec<(ThreadRef, String, String)>, RecordError> {
         let until = said
             .record
             .at
@@ -410,11 +414,16 @@ impl Past {
                 .map_err(fail)?;
             for line in lines {
                 if let Ok(Record {
-                    entry: Entry::DeliveryFailed { thread, text, .. },
+                    entry:
+                        Entry::DeliveryFailed {
+                            thread,
+                            text,
+                            detail,
+                        },
                     ..
                 }) = parse(&line)
                 {
-                    found.push((thread, text));
+                    found.push((thread, text, detail));
                 }
             }
         }

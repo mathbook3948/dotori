@@ -352,7 +352,6 @@ export type ChatStore = {
   readonly stopJob: (id: string) => void;
   readonly openTopic: (topic: string | null) => boolean;
   readonly arrived: (id: string) => void;
-  readonly stray: (id: string, far: boolean) => void;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => void;
   readonly instructTopic: (
@@ -451,7 +450,6 @@ export function chatStore(
   let owed = 0;
   let talks = 0;
   let waitedFrom = 0;
-  const strayed = new Set<string>();
   const forgotten = new Set<string>();
 
   function pcClock(): number {
@@ -847,7 +845,6 @@ export function chatStore(
     );
     const stays =
       before.topic !== topic &&
-      !strayed.has(before.id) &&
       !forgotten.has(before.id) &&
       before.items.length > 0 &&
       isListed(before.topic, chat.topics);
@@ -1153,13 +1150,6 @@ export function chatStore(
           kept: keptAfter(chat.leaving, chat.topic),
           leaving: null,
         });
-      }
-    },
-    stray(id, far) {
-      if (far) {
-        strayed.add(id);
-      } else {
-        strayed.delete(id);
       }
     },
     addTopic(name) {

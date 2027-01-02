@@ -227,8 +227,9 @@ function ToLatestButton({
   readonly onPress: () => void;
 }) {
   const wide = useWide();
+  const left = Number(away);
   const latestShown = useAnimatedStyle(() => {
-    const now = latestOf.get() === of ? latest.get() : 0;
+    const now = latestOf.get() === of ? latest.get() : left;
     const up = far ? 1 : now;
     return {
       opacity: GLASS ? 1 : up,
@@ -236,7 +237,7 @@ function ToLatestButton({
     };
   });
   const latestFace = useAnimatedStyle(() => ({
-    opacity: GLASS ? (latestOf.get() === of ? latest.get() : 0) : 1,
+    opacity: GLASS ? (latestOf.get() === of ? latest.get() : left) : 1,
   }));
 
   return (
@@ -442,14 +443,16 @@ function watchedAfter(
 }
 
 function awayAfter(
-  was: string | null,
+  was: ReadonlySet<string>,
   from: string,
   far: boolean,
-): string | null {
-  if (far) {
-    return from;
+): ReadonlySet<string> {
+  if (was.has(from) === far) {
+    return was;
   }
-  return was === from ? null : was;
+  return new Set(
+    far ? [...was, from] : [...was].filter((talk) => talk !== from),
+  );
 }
 
 export function Chat() {
@@ -503,7 +506,7 @@ export function Chat() {
   const behind = useRef<ComponentRef<typeof View>>(null);
   const composer = useRef<ComposerHandle>(null);
   const area = useRef<ComponentRef<typeof View>>(null);
-  const [away, setAway] = useState<string | null>(null);
+  const [away, setAway] = useState<ReadonlySet<string>>(new Set());
   const [seen, setSeen] = useState<Watched>(new Map());
   const [under, setUnder] = useState(0);
   const [over, setOver] = useState(0);
@@ -564,7 +567,6 @@ export function Chat() {
 
   function wentAway(from: string, far: boolean) {
     setAway((was) => awayAfter(was, from, far));
-    chat.stray(from, far);
   }
 
   return (
@@ -632,7 +634,7 @@ export function Chat() {
                 items={shown.items}
                 seen={seen.get(shown.id) ?? null}
                 of={shown.id}
-                away={away === shown.id}
+                away={away.has(shown.id)}
                 far={stretch !== null}
                 under={under}
                 latest={latest}

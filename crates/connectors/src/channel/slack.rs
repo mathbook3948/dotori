@@ -4,6 +4,7 @@
 mod api;
 mod cards;
 mod envelope;
+mod missed;
 mod rooms;
 
 use std::collections::HashMap;
@@ -12,11 +13,13 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::SystemTime;
 
 use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::channel::Inbox;
+use dotori_core::channel::InboxClosedError;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
@@ -27,6 +30,7 @@ use dotori_link::room::Thread;
 use dotori_secret::Secret;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
+use futures_util::future::OptionFuture;
 use tokio::sync::watch;
 use tokio::time;
 use tokio_tungstenite::tungstenite::Message;
@@ -38,6 +42,11 @@ use crate::channel::card::OnlyOwner;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::earlier;
+use crate::channel::earlier::HeardBefore;
+use crate::channel::earlier::Marks;
+use crate::channel::earlier::Nothing;
+use crate::channel::earlier::said_late;
 use crate::channel::files;
 use crate::channel::files::Arrival;
 use crate::channel::files::Arrivals;
@@ -50,6 +59,7 @@ use crate::channel::naming::Kept;
 use crate::channel::slack::api::Api;
 use crate::channel::slack::api::ApiError;
 use crate::channel::slack::api::Conversation;
+use crate::channel::slack::envelope::Arrived;
 use crate::channel::slack::envelope::Clicked;
 use crate::channel::slack::envelope::Kind;
 
@@ -91,6 +101,8 @@ pub struct SlackConfig {
     pub only_owner: OnlyOwner,
     pub api_base: String,
     pub pace: Pace,
+    /// What was heard here before, on any PC.
+    pub before: Arc<dyn HeardBefore>,
 }
 
 impl SlackConfig {
@@ -107,6 +119,7 @@ impl SlackConfig {
             only_owner,
             api_base: String::from(API_BASE),
             pace: Pace::default(),
+            before: Arc::new(Nothing),
         }
     }
 }
@@ -126,6 +139,8 @@ pub struct SlackChannel {
     presses: Ear<Press>,
     refusals: Refusals,
     pace: Pace,
+    before: Arc<dyn HeardBefore>,
+    marks: Marks,
     link: watch::Sender<Link>,
 }
 
@@ -159,6 +174,8 @@ impl SlackChannel {
             presses: Ear::default(),
             refusals: Refusals::default(),
             pace: config.pace,
+            before: config.before,
+            marks: Marks::default(),
             link: watch::Sender::new(Link::Starting),
         })
     }
@@ -216,9 +233,21 @@ impl SlackChannel {
                 .await
                 .map_err(|_| ApiError::Passing(String::from("socket did not open in time")))?
                 .map_err(|error| ApiError::Passing(format!("socket unreachable: {error}")))?;
+        let kept = missed::Kept {
+            slack: self,
+            bot,
+            arrivals,
+        };
+        let mut catching_up = OptionFuture::default();
         loop {
-            let frame = time::timeout(QUIET, socket.next())
-                .await
+            let frame = tokio::select! {
+                frame = time::timeout(QUIET, socket.next()) => frame,
+                Some(()) = &mut catching_up => {
+                    catching_up = OptionFuture::default();
+                    continue;
+                }
+            };
+            let frame = frame
                 .map_err(|_| ApiError::Passing(String::from("socket went quiet")))?
                 .ok_or_else(|| ApiError::Passing(String::from("socket closed")))?
                 .map_err(|error| ApiError::Passing(format!("socket failed: {error}")))?;
@@ -234,42 +263,59 @@ impl SlackChannel {
                     .map_err(|error| ApiError::Passing(format!("socket failed: {error}")))?;
             }
             match frame.kind {
-                Kind::Hello => link::say(&self.link, Link::Up),
+                Kind::Hello => {
+                    link::say(&self.link, Link::Up);
+                    catching_up = OptionFuture::from(Some(Box::pin(earlier::catch_up(
+                        self.before.as_ref(),
+                        &self.id,
+                        &self.marks,
+                        self.pace,
+                        &kept,
+                    ))));
+                }
                 Kind::Nothing => {}
                 Kind::Pressed(clicked) => self.pressed(clicked),
                 Kind::Disconnect => return Ok(Ended::Again),
                 Kind::Message(arrived) => {
-                    let audience = if arrived.direct {
-                        Audience::Owner
-                    } else {
-                        self.audience(&arrived.room, bot).await
-                    };
-                    let arrival = Arrival {
-                        id: ExternalMessageId::new(arrived.id),
-                        place: Place::new(arrived.place),
-                        sender_name: self.name(&arrived.user).await,
-                        sender_id: ExternalUserId::new(arrived.user),
-                        audience,
-                        text: arrived.text,
-                        files: arrived
-                            .files
-                            .into_iter()
-                            .map(|file| Offered {
-                                name: file.name,
-                                size: file.size,
-                                from: Box::pin(std::future::ready(
-                                    file.url.map(|url| self.api.fetch(&url)),
-                                )),
-                                page_means: Some(NO_FILES_READ),
-                            })
-                            .collect(),
-                    };
-                    if arrivals.push(arrival).is_err() {
+                    if self.hear(arrived, bot, None, arrivals).await.is_err() {
                         return Ok(Ended::InboxClosed);
                     }
                 }
             }
         }
+    }
+
+    async fn hear(
+        &self,
+        arrived: Arrived,
+        bot: &str,
+        at: Option<SystemTime>,
+        arrivals: &Arrivals,
+    ) -> Result<(), InboxClosedError> {
+        let audience = if arrived.direct {
+            Audience::Owner
+        } else {
+            self.audience(&arrived.room, bot).await
+        };
+        arrivals.push(Arrival {
+            id: ExternalMessageId::new(arrived.id),
+            place: Place::new(arrived.place),
+            sender_name: self.name(&arrived.user).await,
+            sender_id: ExternalUserId::new(arrived.user),
+            audience,
+            text: arrived.text,
+            files: arrived
+                .files
+                .into_iter()
+                .map(|file| Offered {
+                    name: file.name,
+                    size: file.size,
+                    from: Box::pin(std::future::ready(file.url.map(|url| self.api.fetch(&url)))),
+                    page_means: Some(NO_FILES_READ),
+                })
+                .collect(),
+            at: at.and_then(said_late),
+        })
     }
 
     fn pressed(&self, clicked: Clicked) {

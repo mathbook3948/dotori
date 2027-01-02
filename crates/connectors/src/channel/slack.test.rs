@@ -12,6 +12,10 @@ use tokio::time;
 
 use crate::channel::card::Card;
 use crate::channel::card::Cards;
+use crate::channel::earlier::Apart;
+use crate::channel::earlier::Earlier;
+use crate::channel::earlier::Told;
+use crate::channel::earlier::ago;
 use crate::channel::link::Block;
 use crate::channel::room::Rooms;
 use crate::channel::room::Speaker;
@@ -35,6 +39,40 @@ impl Inbox for Collect {
         let _ = self.0.send(incoming);
         Box::pin(async { Ok(()) })
     }
+}
+
+const HELLO: &str = r#"{"type":"hello"}"#;
+
+async fn slack_with(
+    earlier: Earlier,
+    read: Vec<(u16, &'static str)>,
+) -> (
+    mpsc::UnboundedReceiver<Incoming>,
+    mpsc::UnboundedReceiver<mock::Captured>,
+) {
+    let (socket_url, _) = socket(vec![String::from(HELLO)]).await;
+    let mut replies = vec![
+        (200, r#"{"ok":true,"user_id":"UBOT"}"#),
+        (
+            200,
+            leaked(format!(r#"{{"ok":true,"url":"{socket_url}"}}"#)),
+        ),
+    ];
+    replies.extend(read);
+    let (base, mut requests) = mock::serve(replies).await;
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1", only_owner);
+    config.api_base = base;
+    config.pace = link::quick();
+    config.before = Arc::new(Told(earlier));
+    let channel = Arc::new(SlackChannel::new(config).expect("built"));
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let _ = channel.run(Arc::new(Collect(tx))).await;
+    });
+    for _ in 0..2 {
+        requests.recv().await.expect("asked");
+    }
+    (rx, requests)
 }
 
 async fn socket(frames: Vec<String>) -> (String, mpsc::UnboundedReceiver<String>) {
@@ -1027,4 +1065,220 @@ async fn a_file_slack_will_not_take_says_which_scope_is_missing() {
         "not sent: notes.txt (files.getUploadURLExternal failed: missing_scope; the Slack app \
          needs the files:write bot scope); any other file was sent"
     );
+}
+
+fn ts(at: SystemTime) -> String {
+    let since = at
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970");
+    format!("{}.{:06}", since.as_secs(), since.subsec_micros())
+}
+
+fn page(messages: &[serde_json::Value]) -> (u16, &'static str) {
+    (
+        200,
+        leaked(json!({ "ok": true, "messages": messages }).to_string()),
+    )
+}
+
+async fn nothing_more(heard: &mut mpsc::UnboundedReceiver<Incoming>) {
+    let more = time::timeout(Duration::from_millis(300), heard.recv()).await;
+    assert!(more.is_err(), "{more:?}");
+}
+
+const SORA: (u16, &str) = (200, r#"{"ok":true,"user":{"name":"sora"}}"#);
+
+#[tokio::test]
+async fn what_the_owner_wrote_while_dotori_was_off_is_heard_once_in_order() {
+    let [last, first, second] = [60, 40, 20].map(|minutes| ts(ago(minutes)));
+    let (mut heard, mut requests) = slack_with(
+        Earlier {
+            places: vec![(String::from("D1"), format!("D1/{last}"))],
+            heard: [format!("D1/{last}"), format!("D1/{second}")].into(),
+            ..Earlier::default()
+        },
+        vec![
+            page(&[
+                json!({ "type": "message", "user": "U1", "text": "들었던 말", "ts": second }),
+                json!({ "type": "message", "user": "U2", "text": "다른 사람", "ts": second }),
+                json!({ "type": "message", "user": "UBOT", "text": "루틴 결과", "ts": second }),
+                json!({ "type": "message", "user": "U1", "text": "놓친 말", "ts": first }),
+            ]),
+            SORA,
+        ],
+    )
+    .await;
+
+    let missed = time::timeout(WAIT, heard.recv())
+        .await
+        .expect("in time")
+        .expect("heard");
+
+    assert_eq!(missed.content.as_str(), "놓친 말");
+    assert_eq!(missed.id.as_str(), format!("D1/{first}"));
+    assert_eq!(missed.place.as_str(), "D1");
+    assert_eq!(missed.audience, Audience::Owner);
+    assert!(missed.at.is_some_and(|at| at < ago(39)));
+    nothing_more(&mut heard).await;
+    let read = requests.recv().await.expect("history");
+    assert!(
+        read.head
+            .starts_with("GET /conversations.history?channel=D1&limit=100&oldest="),
+        "{}",
+        read.head
+    );
+}
+
+#[tokio::test]
+async fn in_a_channel_only_missed_mentions_are_heard_there_and_in_known_threads() {
+    let [root, mention, reply] = [90, 40, 20].map(|minutes| ts(ago(minutes)));
+    let (mut heard, mut requests) = slack_with(
+        Earlier {
+            places: vec![(format!("C1/{root}"), format!("C1/{root}"))],
+            heard: [format!("C1/{root}")].into(),
+            ..Earlier::default()
+        },
+        vec![
+            page(&[
+                json!({ "type": "message", "user": "U1", "text": "혼잣말", "ts": mention }),
+                json!({ "type": "message", "user": "U1", "text": "<@UBOT> 새 질문", "ts": mention }),
+            ]),
+            page(&[
+                json!({ "type": "message", "user": "U1", "text": "<@UBOT> 처음", "ts": root, "thread_ts": root }),
+                json!({ "type": "message", "user": "U1", "text": "<@UBOT> 이어서", "ts": reply, "thread_ts": root }),
+            ]),
+            (200, r#"{"ok":true,"channel":{"id":"C1","is_channel":true}}"#),
+            SORA,
+        ],
+    )
+    .await;
+
+    let mut places = Vec::new();
+    for _ in 0..2 {
+        let missed = time::timeout(WAIT, heard.recv())
+            .await
+            .expect("in time")
+            .expect("heard");
+        places.push((
+            missed.content.as_str().to_owned(),
+            missed.place.as_str().to_owned(),
+        ));
+    }
+
+    assert_eq!(
+        places,
+        [
+            (String::from("새 질문"), format!("C1/{mention}")),
+            (String::from("이어서"), format!("C1/{root}")),
+        ]
+    );
+    nothing_more(&mut heard).await;
+    requests.recv().await.expect("history");
+    let read = requests.recv().await.expect("replies");
+    assert!(
+        read.head
+            .starts_with("GET /conversations.replies?channel=C1"),
+        "{}",
+        read.head
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_never_heard_from_is_not_read_back() {
+    let (mut heard, mut requests) = slack_with(Earlier::default(), vec![page(&[])]).await;
+
+    nothing_more(&mut heard).await;
+    assert!(requests.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn what_came_before_something_erased_is_not_heard_again() {
+    let erased = ts(ago(30));
+    let (mut heard, mut requests) = slack_with(
+        Earlier {
+            places: vec![(String::from("D1"), format!("D1/{}", ts(ago(60))))],
+            erased: Some(ago(29)),
+            ..Earlier::default()
+        },
+        vec![page(&[
+            json!({ "type": "message", "user": "U1", "text": "지운 말", "ts": erased }),
+        ])],
+    )
+    .await;
+
+    nothing_more(&mut heard).await;
+    requests.recv().await.expect("history");
+}
+
+#[tokio::test]
+async fn what_another_pc_may_have_heard_waits_and_is_passed_over_once_answered() {
+    let [last, answered, left, fresh] = [60, 40, 30, 1].map(|minutes| ts(ago(minutes)));
+    let asked = json!({ "type": "message", "user": "U1", "text": "방금 한 말", "ts": fresh });
+    let later = ts(SystemTime::now());
+    let before = vec![
+        json!({ "type": "message", "user": "U1", "text": "답 없는 말", "ts": left }),
+        json!({ "type": "message", "user": "UBOT", "text": "답", "ts": ts(ago(39)) }),
+        json!({ "type": "message", "user": "U1", "text": "답한 말", "ts": answered }),
+    ];
+    let waiting = [vec![asked.clone()], before.clone()].concat();
+    let done = [
+        vec![
+            json!({ "type": "message", "user": "UBOT", "text": "늦은 답", "ts": later }),
+            asked,
+        ],
+        before,
+    ]
+    .concat();
+    let (mut heard, mut requests) = slack_with(
+        Earlier {
+            places: vec![(String::from("D1"), format!("D1/{last}"))],
+            apart: Some(Apart {
+                from: Some(ago(50)),
+                to: None,
+            }),
+            ..Earlier::default()
+        },
+        vec![page(&waiting), SORA, page(&done)],
+    )
+    .await;
+
+    let missed = time::timeout(WAIT, heard.recv())
+        .await
+        .expect("in time")
+        .expect("heard");
+
+    assert_eq!(missed.content.as_str(), "답 없는 말");
+    nothing_more(&mut heard).await;
+    for _ in 0..3 {
+        requests.recv().await.expect("read again");
+    }
+}
+
+#[tokio::test]
+async fn a_read_that_fails_is_tried_again_and_a_missing_scope_is_not() {
+    let missed = json!({ "type": "message", "user": "U1", "text": "놓친 말", "ts": ts(ago(20)) });
+    let earlier = || Earlier {
+        places: vec![(String::from("D1"), format!("D1/{}", ts(ago(60))))],
+        ..Earlier::default()
+    };
+    let (mut heard, _requests) = slack_with(
+        earlier(),
+        vec![
+            (200, r#"{"ok":false,"error":"internal_error"}"#),
+            page(&[missed]),
+            SORA,
+        ],
+    )
+    .await;
+    let found = time::timeout(WAIT, heard.recv())
+        .await
+        .expect("in time")
+        .expect("heard");
+    assert_eq!(found.content.as_str(), "놓친 말");
+
+    let scope = (200, r#"{"ok":false,"error":"missing_scope"}"#);
+    let (mut heard, mut requests) = slack_with(earlier(), vec![scope, scope]).await;
+    nothing_more(&mut heard).await;
+    requests.recv().await.expect("history");
+    assert!(requests.try_recv().is_err());
 }

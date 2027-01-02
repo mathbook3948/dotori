@@ -207,13 +207,10 @@ fn lines(
                 else {
                     continue;
                 };
-                if let Some(n) = undelivered
+                let failed = undelivered
                     .iter()
-                    .position(|(to, text)| to == thread && text == content.as_str())
-                {
-                    undelivered.remove(n);
-                    continue;
-                }
+                    .position(|(to, text, _)| to == thread && text == content.as_str())
+                    .map(|n| undelivered.remove(n));
                 let key = (kept.record.topic.clone(), *thread);
                 if !places.contains_key(&key) {
                     places.insert(
@@ -221,7 +218,9 @@ fn lines(
                         record.address(*thread, &kept.id, kept.record.topic.as_deref())?,
                     );
                 }
-                if let Some(Some(address)) = places.get(&key) {
+                if let Some(Some(address)) = places.get(&key)
+                    && failed.is_none_or(|(_, _, detail)| history::shown_unsent(address, &detail))
+                {
                     told.extend(history::told(address, content, *privately, at));
                 }
             }

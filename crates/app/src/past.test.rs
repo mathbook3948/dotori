@@ -14,6 +14,7 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
+use dotori_core::runtime::MOVED;
 
 use super::*;
 
@@ -195,25 +196,35 @@ fn the_conversation_around_a_line_reads_on_both_ways() {
 }
 
 #[test]
-fn what_never_reached_its_channel_is_not_found() {
-    let folder = scratch();
-    let lost = "보내지 못한 산책";
-    keep(
-        &folder,
-        vec![
-            heard(0, "slack", "산책 갈까"),
-            said(1, "slack", &[lost]),
-            Record {
-                at: UNIX_EPOCH + Duration::from_secs(START + 62),
-                entry: Entry::DeliveryFailed {
-                    thread: thread("slack"),
-                    text: lost.to_owned(),
-                    detail: String::from("offline"),
+fn an_answer_a_room_never_got_is_found_and_one_that_moved_to_another_pc_is_not() {
+    for (detail, found) in [
+        ("offline", vec!["산책은 네 시에 가요", "산책 갈까"]),
+        (MOVED, vec!["산책 갈까"]),
+    ] {
+        let folder = scratch();
+        let lost = "산책은 네 시에 가요";
+        keep(
+            &folder,
+            vec![
+                heard(0, "slack", "산책 갈까"),
+                said(1, "slack", &[lost]),
+                Record {
+                    at: UNIX_EPOCH + Duration::from_secs(START + 62),
+                    entry: Entry::DeliveryFailed {
+                        thread: thread("slack"),
+                        text: lost.to_owned(),
+                        detail: String::from(detail),
+                    },
+                    topic: None,
                 },
-                topic: None,
-            },
-        ],
-    );
+            ],
+        );
 
-    assert_eq!(texts(&find(&folder, "산책", None, 10).lines), ["산책 갈까"]);
+        let lines = find(&folder, "산책", None, 10).lines;
+        let mut texts = texts(&lines);
+        texts.sort_unstable();
+        let mut found = found;
+        found.sort_unstable();
+        assert_eq!(texts, found, "{detail}");
+    }
 }
