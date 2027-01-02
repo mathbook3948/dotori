@@ -168,6 +168,21 @@ fn a_reply_that_never_went_out_is_the_last_one_like_it_before_the_failure() {
 }
 
 #[test]
+fn an_answer_a_room_never_got_is_still_shown() {
+    let records = [
+        heard(10, 0, "telegram", "42", "owner", "몇 시야?"),
+        said(11, &[(0, "세 시예요", false)]),
+        failed(12, 0, "세 시예요"),
+    ];
+
+    assert!(
+        lines(&records)
+            .iter()
+            .any(|line| matches!(line, ToWindow::Traffic { text, .. } if text == "세 시예요"))
+    );
+}
+
+#[test]
 fn each_failure_takes_out_one_reply() {
     let records = [
         heard(10, 0, "app", "main", "owner", "안녕"),

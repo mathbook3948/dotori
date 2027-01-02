@@ -526,11 +526,15 @@ fn an_openai_compatible_form_without_an_address_is_refused() {
     assert!(form.settings().is_err());
 }
 
+fn nothing() -> Arc<dyn dotori_connectors::channel::earlier::HeardBefore> {
+    Arc::new(dotori_connectors::channel::earlier::Nothing)
+}
+
 fn channels(
     settings: &Settings,
     key: impl Fn(&str) -> Option<Secret<String>>,
 ) -> Result<Vec<Arc<dyn dotori_core::channel::Channel>>, String> {
-    let (built, off) = settings.channels(key);
+    let (built, off) = settings.channels(key, &nothing());
     if off.is_empty() {
         Ok(built
             .into_iter()
@@ -1025,7 +1029,10 @@ fn telegram_needs_its_token_and_owner_and_stays_apart_from_slack() {
     let settings =
         parse(json!({"slack": {"owner": "U1"}, "telegram": {"owner": 42}})).expect("parsed");
 
-    let (built, off) = settings.channels(|name| (name != TELEGRAM_KEY).then(|| Secret::from("t")));
+    let (built, off) = settings.channels(
+        |name| (name != TELEGRAM_KEY).then(|| Secret::from("t")),
+        &nothing(),
+    );
     assert_eq!(built.len(), 1);
     assert_eq!(built[0].id().as_str(), "slack");
     assert!(
@@ -1033,14 +1040,14 @@ fn telegram_needs_its_token_and_owner_and_stays_apart_from_slack() {
         "{off:?}"
     );
 
-    let (built, off) = settings.channels(|_| Some(Secret::from("123:t")));
+    let (built, off) = settings.channels(|_| Some(Secret::from("123:t")), &nothing());
     assert!(off.is_empty(), "{off:?}");
     let names: Vec<&str> = built.iter().map(|channel| channel.id().as_str()).collect();
     assert_eq!(names, ["slack", "telegram"]);
 
     let (_, off) = parse(json!({"telegram": {}}))
         .expect("parsed")
-        .channels(|_| Some(Secret::from("t")));
+        .channels(|_| Some(Secret::from("t")), &nothing());
     assert!(off[0].contains("user id"), "{off:?}");
     assert!(parse(json!({"telegram": {"token": "123:t"}})).is_err());
 }
@@ -1069,7 +1076,10 @@ fn discord_needs_its_token_and_owner_and_stays_apart_from_the_others() {
         parse(json!({"telegram": {"owner": 42}, "discord": {"owner": "123456789012345678"}}))
             .expect("parsed");
 
-    let (built, off) = settings.channels(|name| (name != DISCORD_KEY).then(|| Secret::from("t")));
+    let (built, off) = settings.channels(
+        |name| (name != DISCORD_KEY).then(|| Secret::from("t")),
+        &nothing(),
+    );
     assert_eq!(built.len(), 1);
     assert_eq!(built[0].id().as_str(), "telegram");
     assert!(
@@ -1077,14 +1087,14 @@ fn discord_needs_its_token_and_owner_and_stays_apart_from_the_others() {
         "{off:?}"
     );
 
-    let (built, off) = settings.channels(|_| Some(Secret::from("t")));
+    let (built, off) = settings.channels(|_| Some(Secret::from("t")), &nothing());
     assert!(off.is_empty(), "{off:?}");
     let names: Vec<&str> = built.iter().map(|channel| channel.id().as_str()).collect();
     assert_eq!(names, ["telegram", "discord"]);
 
     let (_, off) = parse(json!({"discord": {"owner": "me"}}))
         .expect("parsed")
-        .channels(|_| Some(Secret::from("t")));
+        .channels(|_| Some(Secret::from("t")), &nothing());
     assert!(off[0].contains("user id"), "{off:?}");
     assert!(parse(json!({"discord": {"token": "t"}})).is_err());
 }
@@ -1175,7 +1185,7 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
 
         settings.model(&home(), key).expect("model");
         settings.embedding(key).expect("embedding");
-        let (_, off) = settings.channels(key);
+        let (_, off) = settings.channels(key, &nothing());
         assert!(off.is_empty(), "{off:?}");
         settings.relays(key, true, &[], &no_logins());
         settings.relays(key, false, &[], &no_logins());

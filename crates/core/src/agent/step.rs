@@ -23,6 +23,10 @@ use crate::agent::state::MessageKey;
 use crate::agent::state::Phase;
 use crate::agent::state::Reply;
 use crate::agent::state::Summarizing;
+use crate::agent::unsent::ASKED;
+use crate::agent::unsent::FAILED;
+use crate::agent::unsent::REPEATED;
+use crate::agent::unsent::RETOLD;
 use crate::carried::Reason;
 use crate::carried::carried;
 use crate::carried::plan;
@@ -695,12 +699,6 @@ fn await_ends(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
         .collect()
 }
 
-const FAILED: &str = "held back until the calls beside it were done, and one failed, so it may \
-                      not be true";
-const REPEATED: &str = "not sent again, because these very words already went out";
-const ASKED: &str = "held back until the calls beside it were done, and one waits for the \
-                     owner's answer on a card, so it may not be true yet";
-
 fn settle(
     state: &mut AgentState,
     topic: &Option<String>,
@@ -1042,7 +1040,6 @@ use deliveries::Delivered;
 use deliveries::on_channel_ended;
 use deliveries::on_delivery_done;
 use left::on_taken_over;
-use retold::RETOLD;
 use retold::held_back;
 use retold::retells;
 use sub_sessions::on_returned;

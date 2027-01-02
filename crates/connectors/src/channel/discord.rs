@@ -29,12 +29,16 @@ use reqwest::multipart::Form;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::watch;
-use tokio::time;
 
 use super::ear::Ear;
+use crate::channel::again::NotTaken;
+use crate::channel::again::again;
 use crate::channel::card::OnlyOwner;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::earlier::HeardBefore;
+use crate::channel::earlier::Marks;
+use crate::channel::earlier::Nothing;
 use crate::channel::files;
 use crate::channel::files::Outgoing;
 use crate::channel::files::Unsent;
@@ -42,6 +46,7 @@ use crate::channel::files::Unsent;
 mod cards;
 mod gateway;
 mod messages;
+mod missed;
 mod names;
 mod rooms;
 
@@ -60,8 +65,6 @@ pub const API_BASE: &str = "https://discord.com/api/v10";
 pub const OWNER_DIRECT: &str = "@owner";
 const CONTENT_INTENT_LIMITED: u64 = 1 << 19;
 const TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_WAIT: Duration = Duration::from_secs(60);
-const SEND_TRIES: usize = 4;
 const SENT_MOST: u64 = 100 << 20;
 const BASE_MOST: u64 = 10 << 20;
 const UPLOAD_WAIT: Duration = Duration::from_secs(10 * 60);
@@ -77,6 +80,8 @@ pub struct DiscordConfig {
     pub only_owner: OnlyOwner,
     pub api_base: String,
     pub pace: Pace,
+    /// What was heard here before, on any PC.
+    pub before: Arc<dyn HeardBefore>,
 }
 
 impl DiscordConfig {
@@ -91,6 +96,7 @@ impl DiscordConfig {
             only_owner,
             api_base: String::from(API_BASE),
             pace: Pace::default(),
+            before: Arc::new(Nothing),
         }
     }
 }
@@ -111,6 +117,8 @@ pub struct DiscordChannel {
     presses: Ear<Press>,
     refusals: Refusals,
     pace: Pace,
+    before: Arc<dyn HeardBefore>,
+    marks: Marks,
     link: watch::Sender<Link>,
 }
 
@@ -124,10 +132,22 @@ impl fmt::Debug for DiscordChannel {
 enum Failed {
     Blocked(Block, String),
     Passing(String, Option<Duration>),
+    /// No connection opened, so nothing was sent.
+    Unreached(String),
     /// Discord said the bot may not see it, or that it is not there.
     Refused(String),
     /// Discord took what was sent as larger than it allows.
     TooLarge(String),
+}
+
+impl NotTaken for Failed {
+    fn again(&self, next: Duration) -> Option<Duration> {
+        match self {
+            Self::Unreached(_) => Some(next),
+            Self::Passing(_, after) => *after,
+            _ => None,
+        }
+    }
 }
 
 impl DiscordChannel {
@@ -154,6 +174,8 @@ impl DiscordChannel {
             presses: Ear::default(),
             refusals: Refusals::default(),
             pace: config.pace,
+            before: config.before,
+            marks: Marks::default(),
             link: watch::Sender::new(Link::Starting),
         })
     }
@@ -184,10 +206,13 @@ impl DiscordChannel {
 
     async fn answer(label: &str, request: RequestBuilder) -> Result<Value, Failed> {
         let response = request.send().await.map_err(|error| {
-            Failed::Passing(
-                format!("{label} unreachable: {}", error.without_url()),
-                None,
-            )
+            let unreached = error.is_connect();
+            let detail = format!("{label} unreachable: {}", error.without_url());
+            if unreached {
+                Failed::Unreached(detail)
+            } else {
+                Failed::Passing(detail, None)
+            }
         })?;
         let status = response.status();
         let waited = response
@@ -302,58 +327,52 @@ impl DiscordChannel {
         answering: Option<&str>,
         files: &[Outgoing],
     ) -> Result<(), Upload> {
-        let path = format!("/channels/{channel}/messages");
-        let mut tries = 1;
-        loop {
-            let mut payload = json!({
-                "allowed_mentions": { "parse": [] },
-                "attachments": files
-                    .iter()
-                    .enumerate()
-                    .map(|(n, file)| json!({ "id": n, "filename": file.name }))
-                    .collect::<Vec<_>>(),
-            });
-            if let Some(message) = answering {
-                payload["message_reference"] =
-                    json!({ "message_id": message, "fail_if_not_exists": false });
-            }
-            let mut form = Form::new().text("payload_json", payload.to_string());
-            for (n, file) in files.iter().enumerate() {
-                let part = file
-                    .part()
-                    .await
-                    .map_err(|unsent| Upload::Failed(unsent.reason))?;
-                form = form.part(format!("files[{n}]"), part);
-            }
-            let request = self
-                .client
-                .post(format!("{}{path}", self.base))
-                .timeout(UPLOAD_WAIT)
-                .header(AUTHORIZATION, format!("Bot {}", self.token.expose()))
-                .multipart(form);
-            match Self::answer(&path, request).await {
-                Ok(_) => return Ok(()),
-                Err(Failed::Passing(_, Some(after))) if after <= MAX_WAIT && tries < SEND_TRIES => {
-                    tries += 1;
-                    time::sleep(after).await;
-                }
-                Err(Failed::TooLarge(_)) => return Err(Upload::TooLarge),
-                Err(failed) => return Err(Upload::Failed(detail(failed))),
-            }
+        let sent = again(|| self.post_files(channel, answering, files)).await;
+        match sent {
+            Ok(_) => Ok(()),
+            Err(Failed::TooLarge(_)) => Err(Upload::TooLarge),
+            Err(failed) => Err(Upload::Failed(detail(failed))),
         }
     }
 
-    async fn patiently(&self, method: Method, path: &str, body: Value) -> Result<Value, Failed> {
-        let mut tries = 1;
-        loop {
-            match self.call(method.clone(), path, Some(body.clone())).await {
-                Err(Failed::Passing(_, Some(after))) if after <= MAX_WAIT && tries < SEND_TRIES => {
-                    tries += 1;
-                    time::sleep(after).await;
-                }
-                done => return done,
-            }
+    async fn post_files(
+        &self,
+        channel: &str,
+        answering: Option<&str>,
+        files: &[Outgoing],
+    ) -> Result<Value, Failed> {
+        let path = format!("/channels/{channel}/messages");
+        let mut payload = json!({
+            "allowed_mentions": { "parse": [] },
+            "attachments": files
+                .iter()
+                .enumerate()
+                .map(|(n, file)| json!({ "id": n, "filename": file.name }))
+                .collect::<Vec<_>>(),
+        });
+        if let Some(message) = answering {
+            payload["message_reference"] =
+                json!({ "message_id": message, "fail_if_not_exists": false });
         }
+        let mut form = Form::new().text("payload_json", payload.to_string());
+        for (n, file) in files.iter().enumerate() {
+            let part = file
+                .part()
+                .await
+                .map_err(|unsent| Failed::Passing(unsent.reason, None))?;
+            form = form.part(format!("files[{n}]"), part);
+        }
+        let request = self
+            .client
+            .post(format!("{}{path}", self.base))
+            .timeout(UPLOAD_WAIT)
+            .header(AUTHORIZATION, format!("Bot {}", self.token.expose()))
+            .multipart(form);
+        Self::answer(&path, request).await
+    }
+
+    async fn patiently(&self, method: Method, path: &str, body: Value) -> Result<Value, Failed> {
+        again(|| self.call(method.clone(), path, Some(body.clone()))).await
     }
 }
 
@@ -427,6 +446,7 @@ fn detail(failed: Failed) -> String {
     match failed {
         Failed::Blocked(_, detail)
         | Failed::Passing(detail, _)
+        | Failed::Unreached(detail)
         | Failed::Refused(detail)
         | Failed::TooLarge(detail) => detail,
     }

@@ -1,14 +1,10 @@
 use std::collections::HashSet;
 
+use crate::agent::unsent::RETOLD;
 use crate::conversation::Entry;
 use crate::id::ChannelId;
 use crate::message::Address;
 use crate::message::Content;
-
-/// Why a retelling did not go out. The model is called once more to say only what is new.
-pub(super) const RETOLD: &str = "not sent, because the owner has already read most of it in the \
-                                 channel's answer here. Say only what that answer does not, or \
-                                 nothing when there is nothing to add";
 
 const SAME_WORDS_LETTERS: usize = 8;
 const SHORT_LETTERS: usize = 30;

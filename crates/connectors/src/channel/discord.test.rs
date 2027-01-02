@@ -18,6 +18,9 @@ use crate::channel::card;
 use crate::channel::card::Card;
 use crate::channel::card::Cards;
 use crate::channel::card::Posted;
+use crate::channel::earlier::Earlier;
+use crate::channel::earlier::Told;
+use crate::channel::earlier::ago;
 use crate::channel::link;
 use crate::channel::room::Rooms;
 use crate::channel::room::Speaker;
@@ -1401,4 +1404,107 @@ async fn files_go_together_as_an_answer_and_alone_when_too_large_together() {
     let last = requests.recv().await.expect("big alone");
     assert!(last.body.contains("filename=\"big.bin\""));
     assert!(!last.body.contains("\"message_reference\""));
+}
+
+#[tokio::test]
+async fn an_answer_that_finds_no_connection_goes_out_once_there_is_one() {
+    let (base, mut requests) =
+        mock::serve_late(Duration::from_millis(300), vec![(200, r#"{"id":"1"}"#)]).await;
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+
+    channel
+        .deliver(
+            Place::new("300"),
+            Content::parse("다녀오세요").expect("words"),
+        )
+        .await
+        .expect("sent");
+
+    assert!(
+        requests
+            .recv()
+            .await
+            .expect("sent")
+            .body
+            .contains("다녀오세요")
+    );
+}
+
+fn snowflake(minutes_ago: u64) -> String {
+    let ms = ago(minutes_ago)
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_millis();
+    ((i64::try_from(ms).expect("fits") - DISCORD_EPOCH_MS) << 22).to_string()
+}
+
+#[tokio::test]
+async fn what_the_owner_wrote_while_no_session_was_open_is_heard_once_in_order() {
+    let [last, direct, mention, known] = [60, 40, 30, 20].map(snowflake);
+    let told = |id: &str, channel: &str, content: &str| {
+        let mut told = message(OWNER, None, content);
+        told["id"] = json!(id);
+        told["channel_id"] = json!(channel);
+        told
+    };
+    let mut by_role = told(&mention, "400", "<@&888> 회의 몇 시야");
+    by_role["mention_roles"] = json!(["888"]);
+    let page = |messages: Vec<Value>| (200, leaked(json!(messages).to_string()));
+    let (socket, _heard) = gateway(vec![ready()], None).await;
+    let (base, _requests) = mock::serve(vec![
+        (200, leaked(format!(r#"{{"url":"{socket}"}}"#))),
+        (200, r#"{"id":"300","type":1}"#),
+        page(vec![
+            told(&known, "300", "들은 말"),
+            told(&direct, "300", "놓친 말"),
+        ]),
+        (200, r#"{"id":"400","type":0,"guild_id":"1"}"#),
+        page(vec![told(&known, "400", "혼잣말"), by_role]),
+        (200, r#"[{"id":"1"},{"id":"888","tags":{"bot_id":"999"}}]"#),
+        (200, r#"{"id":"1","approximate_member_count":3}"#),
+    ])
+    .await;
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
+    config.api_base = base;
+    config.before = Arc::new(Told(Earlier {
+        places: vec![
+            (String::from("300"), format!("300:{last}")),
+            (format!("400/{last}"), format!("400:{last}")),
+        ],
+        heard: [format!("300:{known}")].into(),
+        ..Earlier::default()
+    }));
+    let channel = Arc::new(DiscordChannel::new(config).expect("built"));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let _ = channel.run(Arc::new(Collect(tx))).await;
+    });
+
+    let mut heard = Vec::new();
+    for _ in 0..2 {
+        let missed = time::timeout(WAIT, rx.recv())
+            .await
+            .expect("in time")
+            .expect("heard");
+        assert!(missed.at.is_some());
+        heard.push((
+            missed.content.as_str().to_owned(),
+            missed.place.as_str().to_owned(),
+        ));
+    }
+
+    assert_eq!(
+        heard,
+        [
+            (String::from("놓친 말"), String::from("300")),
+            (String::from("회의 몇 시야"), format!("400/{mention}")),
+        ]
+    );
+    assert!(
+        time::timeout(Duration::from_millis(300), rx.recv())
+            .await
+            .is_err()
+    );
 }

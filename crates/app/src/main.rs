@@ -56,6 +56,7 @@ mod forms;
 mod grants;
 mod greeting;
 mod handoff;
+mod heard_before;
 mod history;
 mod home;
 mod identity;

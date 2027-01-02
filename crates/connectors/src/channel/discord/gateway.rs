@@ -4,15 +4,19 @@
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::SystemTime;
 
+use dotori_core::BoxFuture;
 use dotori_core::channel::ChannelError;
 use dotori_core::channel::Inbox;
+use dotori_core::channel::InboxClosedError;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::message::Audience;
 use dotori_core::message::Place;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
+use futures_util::future::OptionFuture;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
@@ -24,6 +28,8 @@ use crate::backoff::Backoff;
 use crate::channel::card;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
+use crate::channel::earlier;
+use crate::channel::earlier::said_late;
 use crate::channel::files::Arrival;
 use crate::channel::files::Arrivals;
 use crate::channel::files::Offered;
@@ -35,10 +41,13 @@ use super::CONTENT_INTENT_LIMITED;
 use super::DiscordChannel;
 use super::Failed;
 use super::failed;
+use super::messages::Arrived;
 use super::messages::Bot;
 use super::messages::Clicked;
 use super::messages::clicked;
 use super::messages::read;
+use super::messages::role_of;
+use super::missed::Kept;
 
 pub(super) const INTENTS: u64 = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
 pub(super) const CONTENT_INTENT: u64 = 1 << 18;
@@ -163,7 +172,9 @@ impl DiscordChannel {
                     lost.wait(None).await;
                 }
                 Err(Failed::Passing(detail, after)) => self.retry(&mut lost, &detail, after).await,
-                Err(Failed::Refused(detail) | Failed::TooLarge(detail)) => {
+                Err(
+                    Failed::Unreached(detail) | Failed::Refused(detail) | Failed::TooLarge(detail),
+                ) => {
                     self.retry(&mut lost, &detail, None).await;
                 }
             }
@@ -267,10 +278,15 @@ impl DiscordChannel {
         let mut beat = time::interval_at(time::Instant::now() + every / 2, every);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut answered = true;
+        let mut catching_up = OptionFuture::default();
         loop {
             let frame = tokio::select! {
                 biased;
                 frame = socket.next() => frame,
+                Some(()) = &mut catching_up => {
+                    catching_up = OptionFuture::default();
+                    continue;
+                }
                 _ = beat.tick() => {
                     if !answered {
                         return Ok(Ended::Again);
@@ -327,7 +343,10 @@ impl DiscordChannel {
                 self.names.lock().expect("unpoisoned").heard(kind, data);
             }
             match event.get("t").and_then(Value::as_str) {
-                Some("RESUMED") => link::say(&self.link, Link::Up),
+                Some("RESUMED") => {
+                    link::say(&self.link, Link::Up);
+                    catching_up = self.catch_up(bot, arrivals);
+                }
                 Some("READY") => {
                     link::say(&self.link, Link::Up);
                     bot.id = data
@@ -351,6 +370,7 @@ impl DiscordChannel {
                             .to_owned(),
                         seq: event.get("s").and_then(Value::as_u64),
                     });
+                    catching_up = self.catch_up(bot, arrivals);
                 }
                 Some("GUILD_CREATE" | "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE") => {
                     let roles = data
@@ -360,45 +380,14 @@ impl DiscordChannel {
                         .flatten()
                         .chain(data.get("role"));
                     for role in roles {
-                        if role.pointer("/tags/bot_id").and_then(Value::as_str) == Some(&bot.id)
-                            && let Some(id) = role.get("id").and_then(Value::as_str)
-                        {
-                            bot.roles.insert(id.to_owned());
-                        }
+                        bot.roles.extend(role_of(role, &bot.id));
                     }
                 }
                 Some("MESSAGE_CREATE") => {
                     let Some(arrived) = read(data, &self.owner, bot) else {
                         continue;
                     };
-                    *self.owner_name.lock().expect("unpoisoned") = Some(arrived.name.clone());
-                    let audience = match &arrived.server {
-                        Some(server) => self.audience(server).await,
-                        None => {
-                            self.names
-                                .lock()
-                                .expect("unpoisoned")
-                                .direct(&arrived.place);
-                            Audience::Owner
-                        }
-                    };
-                    let arrival = Arrival {
-                        id: ExternalMessageId::new(arrived.id),
-                        place: Place::new(arrived.place),
-                        sender_id: ExternalUserId::new(self.owner.clone()),
-                        sender_name: arrived.name,
-                        audience,
-                        text: arrived.text,
-                        files: arrived
-                            .files
-                            .into_iter()
-                            .map(|file| {
-                                let from = Ok(self.client.get(file.url));
-                                Offered::ready(file.name, file.size, from)
-                            })
-                            .collect(),
-                    };
-                    if arrivals.push(arrival).is_err() {
+                    if self.hear(arrived, None, arrivals).await.is_err() {
                         return Ok(Ended::InboxClosed);
                     }
                 }
@@ -410,6 +399,65 @@ impl DiscordChannel {
                 _ => {}
             }
         }
+    }
+
+    fn catch_up<'a>(
+        &'a self,
+        bot: &Bot,
+        arrivals: &'a Arrivals,
+    ) -> OptionFuture<BoxFuture<'a, ()>> {
+        let kept = Kept {
+            discord: self,
+            bot: bot.id.clone(),
+            arrivals,
+        };
+        let caught_up: BoxFuture<'a, ()> = Box::pin(async move {
+            earlier::catch_up(
+                self.before.as_ref(),
+                &self.id,
+                &self.marks,
+                self.pace,
+                &kept,
+            )
+            .await;
+        });
+        Some(caught_up).into()
+    }
+
+    pub(super) async fn hear(
+        &self,
+        arrived: Arrived,
+        at: Option<SystemTime>,
+        arrivals: &Arrivals,
+    ) -> Result<(), InboxClosedError> {
+        *self.owner_name.lock().expect("unpoisoned") = Some(arrived.name.clone());
+        let audience = match &arrived.server {
+            Some(server) => self.audience(server).await,
+            None => {
+                self.names
+                    .lock()
+                    .expect("unpoisoned")
+                    .direct(&arrived.place);
+                Audience::Owner
+            }
+        };
+        arrivals.push(Arrival {
+            id: ExternalMessageId::new(arrived.id),
+            place: Place::new(arrived.place),
+            sender_id: ExternalUserId::new(self.owner.clone()),
+            sender_name: arrived.name,
+            audience,
+            text: arrived.text,
+            files: arrived
+                .files
+                .into_iter()
+                .map(|file| {
+                    let from = Ok(self.client.get(file.url));
+                    Offered::ready(file.name, file.size, from)
+                })
+                .collect(),
+            at: at.and_then(said_late),
+        })
     }
 
     async fn pressed(&self, clicked: Clicked) {
@@ -438,7 +486,10 @@ impl DiscordChannel {
             clicked.token.expose()
         );
         if let Err(
-            Failed::Blocked(_, detail) | Failed::Passing(detail, _) | Failed::Refused(detail),
+            Failed::Blocked(_, detail)
+            | Failed::Passing(detail, _)
+            | Failed::Unreached(detail)
+            | Failed::Refused(detail),
         ) = self
             .call_as(
                 Method::POST,

@@ -15,6 +15,7 @@ use tokio::time;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
+use dotori_connectors::channel::earlier::HeardBefore;
 use dotori_connectors::peer::copies::Announced;
 use dotori_connectors::peer::copies::Copies;
 use dotori_connectors::peer::hub::Heard;
@@ -87,6 +88,7 @@ use crate::grants::Leave;
 use crate::handoff;
 use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
+use crate::heard_before::Recorded;
 use crate::history;
 use crate::home::Home;
 use crate::identity;
@@ -346,6 +348,7 @@ pub(crate) async fn serve(
     };
     let records = open_record(&home)?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
+    let before = Arc::new(Recorded::new(records.clone()));
     let turn = Arc::default();
     let routines = Routines::of(&home);
     let skills = Skills::of(&home);
@@ -609,6 +612,7 @@ pub(crate) async fn serve(
         sub_sessions: Arc::clone(&sub_sessions),
         build_sub_sessions: Box::new(build_sub_sessions),
         slots: Arc::clone(&slots),
+        before: Arc::clone(&before) as Arc<dyn HeardBefore>,
         relayed_at,
         reload: Some(reload),
         memory: Some(Arc::clone(&memory)),
@@ -765,6 +769,7 @@ pub(crate) async fn serve(
     let browsers = Browsers::new();
     let screen = ScreenRelay::new(own_screen.clone(), Arc::clone(&browsers));
     if let Some(linked) = &linked {
+        before.link(linked.clone());
         screen.link(linked.clone());
         browsers.link(linked.clone(), own_screen);
     }
