@@ -52,6 +52,25 @@ impl Delegated {
         let _ = self.linked.set(linked);
     }
 
+    /// Keeps saying which jobs run on a PC out of reach, as PCs come and go.
+    pub(crate) async fn follow_reach(self: Arc<Self>, linked: Linked) {
+        let mut reach = linked.hub.reach();
+        loop {
+            self.mark_away();
+            if reach.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    fn mark_away(&self) {
+        let (Some(linked), Some(app)) = (self.linked.get(), self.app.get()) else {
+            return;
+        };
+        let hub = &linked.hub;
+        app.jobs_away(|pc| pc != hub.own() && hub.line_of(pc).is_none());
+    }
+
     /// Shows every window the job the main session here just handed out.
     pub(crate) fn handed(&self, spec: &SubSessionSpec) {
         let id = spec.card_id();
@@ -100,6 +119,7 @@ impl Delegated {
         let now = JobNow {
             id: id.to_owned(),
             started,
+            on: self.linked.get().map(|linked| linked.hub.own().to_owned()),
             ..JobNow::default()
         };
         self.change(id, Some(now), |_| {});
@@ -201,6 +221,7 @@ impl Delegated {
     fn tell(&self, now: &JobNow) {
         if let Some(app) = self.app.get() {
             app.job_now(now.clone());
+            self.mark_away();
         }
         if let Some(linked) = self.linked.get() {
             linked.hub.broadcast(&json!({ "kind": NOW, "now": now }));
@@ -224,6 +245,7 @@ impl Delegated {
                     *entry = (*entry).max(seen);
                     if let Some(app) = self.app.get() {
                         app.job_now(now);
+                        self.mark_away();
                     }
                 }
                 true

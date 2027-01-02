@@ -699,6 +699,7 @@ function jobNowOf(now: unknown): JobNow | null {
     count: first + read.length,
     ended: endOf(field(now, "ended")),
     ran: ranOf(field(now, "ran")),
+    ...(field(now, "away") === true ? { away: true } : {}),
   };
 }
 

@@ -3096,6 +3096,7 @@ fn job(id: &str, started: i64, count: u32, ended: bool) -> dotori_link::window::
             limit: None,
         }),
         ran: None,
+        ..Default::default()
     }
 }
 

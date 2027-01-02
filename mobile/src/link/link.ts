@@ -817,6 +817,7 @@ export type JobNow = {
   readonly count: number;
   readonly ended: JobEnd | null;
   readonly ran: JobRan | null;
+  readonly away?: boolean;
 };
 
 export type Failure =

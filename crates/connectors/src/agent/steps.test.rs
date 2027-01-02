@@ -45,6 +45,7 @@ fn claude_code_tools_read_as_steps_without_commands_or_folders() {
             Some(Step::Recall),
         ),
         ("mcp__dotori__read_page", json!({}), Some(Step::Browse)),
+        ("mcp__dotori__run_in_browser", json!({}), Some(Step::Browse)),
         (
             "mcp__dotori__read_document",
             json!({ "path": "/tmp/report.pdf" }),

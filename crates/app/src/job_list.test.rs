@@ -44,7 +44,7 @@ fn going(steps: i64) -> JobNow {
             .collect(),
         count: u32::try_from(steps).expect("few"),
         ended: None,
-        ran: None,
+        ..JobNow::default()
     }
 }
 

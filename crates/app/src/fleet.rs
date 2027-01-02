@@ -11,10 +11,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::time::UNIX_EPOCH;
 
 use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_core::BoxFuture;
+use dotori_core::clock::now_ms;
+use dotori_core::conversation::Entry;
+use dotori_core::record::Record;
 use dotori_core::sub_session::LIST_PROVIDERS;
+use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
@@ -26,6 +32,7 @@ use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::job_list::lasted;
 use crate::main_session::Linked;
 use crate::settings::ProviderSettings;
 use crate::settings::RunnerKind;
@@ -34,6 +41,7 @@ const PROVIDERS: &str = "providers";
 const CARRIES: &str = "carries";
 const ANSWERS_AGAIN: &str = "answers_again";
 const TELL_BACK: &str = "tell_back";
+const WHY_LONGEST_CHARS: usize = 200;
 
 /// A provider as the PCs tell each other of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,7 +328,7 @@ impl Fleet {
         }
     }
 
-    fn listing(&self) -> Value {
+    fn listing(&self) -> Vec<Value> {
         let name = |key: &str| self.linked.get().map(|linked| linked.hub.name_of(key));
         let row = |listed: &Listed, pc: Option<String>| {
             json!({
@@ -339,8 +347,28 @@ impl Fleet {
         for (key, told) in self.linked_others() {
             rows.extend(told.listed.iter().map(|listed| row(listed, name(&key))));
         }
-        Value::Array(rows)
+        rows
     }
+}
+
+fn last_job(last: &Record, now: i64) -> Value {
+    let at = last.at.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let ago = now - i64::try_from(at.as_millis()).unwrap_or(now);
+    let mut told = json!({ "ago": lasted(ago) });
+    if let Entry::SubSessionReturned { outcome, .. } = &last.entry {
+        let finished = matches!(outcome, SubSessionOutcome::Finished(_));
+        told["finished"] = json!(finished);
+        if !finished {
+            told["why"] = json!(
+                outcome
+                    .text()
+                    .chars()
+                    .take(WHY_LONGEST_CHARS)
+                    .collect::<String>()
+            );
+        }
+    }
+    told
 }
 
 fn message(own: &Told) -> Value {
@@ -355,6 +383,8 @@ fn message(own: &Told) -> Value {
 /// The main session's toolbox with `list_providers` added while any provider is there to name.
 pub(crate) struct Listing {
     pub(crate) fleet: Arc<Fleet>,
+    /// Where how the last job of each provider went is read.
+    pub(crate) record: SqliteStore,
     pub(crate) rest: Arc<dyn Toolbox>,
 }
 
@@ -367,7 +397,9 @@ impl Toolbox for Listing {
                 description: String::from(
                     "Lists the sub-session providers you may hand a job to with `delegate`, on \
                      every PC of the owner, with each one's id, name, kind and PC. A provider \
-                     may sign in to an account only its PC has. Without an id, `delegate` uses \
+                     may sign in to an account only its PC has. `last_job` is how the newest job \
+                     it was handed went. Trust it over an older failure you remember: a provider \
+                     whose last job finished works. Without an id, `delegate` uses \
                      the first provider of the one PC that has any, and refuses while several \
                      PCs have some.",
                 ),
@@ -379,8 +411,16 @@ impl Toolbox for Listing {
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if call.name == LIST_PROVIDERS {
-            let listing = self.fleet.listing().to_string();
-            return Box::pin(async move { Ok(ToolOutput::from(listing)) });
+            return Box::pin(async move {
+                let mut rows = self.fleet.listing();
+                for row in &mut rows {
+                    let id = row["id"].as_str().unwrap_or_default();
+                    if let Ok(Some(last)) = self.record.last_returned(id).await {
+                        row["last_job"] = last_job(&last, now_ms());
+                    }
+                }
+                Ok(ToolOutput::from(Value::Array(rows).to_string()))
+            });
         }
         self.rest.run(call)
     }

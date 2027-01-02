@@ -1416,6 +1416,13 @@ pub struct JobNow {
     /// Where it runs and what runs it, once a provider took it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<JobRan>,
+    /// The key of the PC that runs it. `None` from a dotori that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
+    /// Whether the PC that runs it is out of reach of the PC that tells this window, so how it
+    /// goes is known only as last told. Each PC finds this for itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub away: bool,
 }
 
 /// One step of a job, worded for the owner, and when it started.

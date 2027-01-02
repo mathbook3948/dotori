@@ -6254,6 +6254,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
                     limit: None,
                 }),
                 ran: None,
+                ..JobNow::default()
             },
         }))
         .expect("sent");
@@ -6314,6 +6315,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
                 count: 0,
                 ended: None,
                 ran: None,
+                ..JobNow::default()
             },
         }))
         .expect("sent");
@@ -6355,6 +6357,7 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
                 count: 0,
                 ended: None,
                 ran: None,
+                ..JobNow::default()
             },
         }))
         .expect("sent");
@@ -6431,6 +6434,7 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
                     limit: None,
                 }),
                 ran: None,
+                ..JobNow::default()
             },
         }))
         .expect("sent");

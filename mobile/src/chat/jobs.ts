@@ -79,6 +79,15 @@ export function going(
       stoppable: !stopping,
     };
   }
+  if (now.away === true) {
+    return {
+      said: words.jobAway,
+      took: null,
+      ink: "muted",
+      running: false,
+      stoppable: !stopping,
+    };
+  }
   return {
     said: stopping
       ? words.jobStopping

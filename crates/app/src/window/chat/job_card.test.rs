@@ -40,8 +40,17 @@ fn a_job_reads_as_waiting_running_or_ended_by_what_was_heard() {
     };
     assert_eq!(
         Going::of(Some(&resumed), Some(end)),
-        Going::Running(resumed)
+        Going::Running(resumed.clone())
     );
+    let away = JobNow {
+        away: true,
+        ..resumed
+    };
+    let going = Going::of(Some(&away), Some(end));
+    assert_eq!(going, Going::Away(away));
+    assert_eq!(going.said(true), words().chat.job_away);
+    assert_eq!(going.took(99_000), None, "no time is counted for it");
+    assert!(going.stoppable());
 }
 
 #[test]

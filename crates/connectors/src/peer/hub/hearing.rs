@@ -187,6 +187,9 @@ impl Hub {
         if now.keys().any(|key| !before.contains_key(key)) {
             self.arrivals.send_replace(());
         }
+        if !now.keys().eq(before.keys()) {
+            self.reach.send_replace(());
+        }
         for (key, way) in &now {
             if !before.contains_key(key) && !lines.contains_key(key) {
                 let _ = self.heard.send(Heard {

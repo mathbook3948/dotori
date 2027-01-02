@@ -53,6 +53,8 @@ pub(super) enum Going {
     /// Handed out, and not started where it runs yet.
     Waiting,
     Running(JobNow),
+    /// Its PC is out of reach, so this is how it went when last told.
+    Away(JobNow),
     Ended(Option<JobNow>, JobEnd),
 }
 
@@ -69,10 +71,12 @@ impl Going {
                 });
                 Self::Ended(Some(now.clone()), end)
             }
-            (Some(now), Some(end)) if now.started > end.at => Self::Running(now.clone()),
-            (now, Some(end)) => Self::Ended(now.cloned(), end),
-            (Some(now), None) => Self::Running(now.clone()),
-            (None, None) => Self::Waiting,
+            (now, Some(end)) if now.is_none_or(|now| now.started <= end.at) => {
+                Self::Ended(now.cloned(), end)
+            }
+            (Some(now), _) if now.away => Self::Away(now.clone()),
+            (Some(now), _) => Self::Running(now.clone()),
+            (None, _) => Self::Waiting,
         }
     }
 
@@ -80,6 +84,7 @@ impl Going {
         let chat = &words().chat;
         match self {
             Self::Ended(_, end) => ended(end, now_ms(), &TimeZone::system()),
+            Self::Away(_) => String::from(chat.job_away),
             Self::Waiting | Self::Running(_) if stopping => String::from(chat.job_stopping),
             Self::Waiting => String::from(chat.job_waiting),
             Self::Running(now) => now
@@ -91,7 +96,7 @@ impl Going {
 
     fn took(&self, at: i64) -> Option<String> {
         match self {
-            Self::Waiting | Self::Ended(None, _) => None,
+            Self::Waiting | Self::Away(_) | Self::Ended(None, _) => None,
             Self::Running(now) => Some(clock(at - now.started)),
             Self::Ended(Some(now), end) => Some(clock(end.at - now.started)),
         }
@@ -105,7 +110,7 @@ impl Going {
     }
 
     fn stoppable(&self) -> bool {
-        matches!(self, Self::Waiting | Self::Running(_))
+        matches!(self, Self::Waiting | Self::Running(_) | Self::Away(_))
     }
 }
 
@@ -353,7 +358,9 @@ impl ChatView {
                 )
         };
         let (now, started) = match going {
-            Going::Running(now) | Going::Ended(Some(now), _) => (Some(now), now.started),
+            Going::Running(now) | Going::Away(now) | Going::Ended(Some(now), _) => {
+                (Some(now), now.started)
+            }
             _ => (None, 0),
         };
         let count = now.map_or(0, |now| now.count);
