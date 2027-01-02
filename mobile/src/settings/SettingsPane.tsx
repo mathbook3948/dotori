@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 import { useRouter, type Href } from "expo-router";
 import type { ReactNode } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { SIDES } from "../room";
 import { useSheet } from "../chat/desk";
 import { CONNECTORS } from "../connectors/where";
 import type { Glyph } from "../page/glyphs";
@@ -139,7 +141,7 @@ export function SettingsPane({
 }) {
   const styles = useSheet();
   return (
-    <View testID={testID} style={styles.deskRoom}>
+    <SafeAreaView testID={testID} edges={SIDES} style={styles.deskRoom}>
       <View style={styles.deskInside}>
         <ScrollView
           style={styles.deskNav}
@@ -150,7 +152,7 @@ export function SettingsPane({
         <View style={styles.deskPanel}>{children}</View>
       </View>
       <PickMenu />
-    </View>
+    </SafeAreaView>
   );
 }
 

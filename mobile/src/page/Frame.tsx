@@ -1,12 +1,13 @@
 import { useIsFocused, useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { View } from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
-import { useWide } from "../room";
+import { SIDES, useWide } from "../room";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { pageSheets } from "./look";
 import { Away } from "./Veil";
+
+const NONE: readonly Edge[] = [];
 
 export function Frame({
   testID,
@@ -24,7 +25,8 @@ export function Frame({
   const wide = useWide();
   const front = useIsFocused();
   return (
-    <View
+    <SafeAreaView
+      edges={wide ? SIDES : NONE}
       style={
         wide ? (front ? styles.frameWide : styles.frameUnder) : styles.frame
       }
@@ -38,11 +40,15 @@ export function Frame({
       ) : null}
       <SafeAreaView
         testID={testID}
-        edges={edges}
+        edges={
+          wide
+            ? edges.filter((edge) => edge === "top" || edge === "bottom")
+            : edges
+        }
         style={wide ? styles.card : styles.screen}
       >
         {children}
       </SafeAreaView>
-    </View>
+    </SafeAreaView>
   );
 }

@@ -8,6 +8,7 @@ import { build, start, type Web } from "../tools/web";
 
 const SHEET_RISES = 600;
 const DRAG_STOPS = 150;
+const CAMERA = 62;
 
 let web: Web | null = null;
 
@@ -360,4 +361,30 @@ test("a page with a look of its own is never drawn in the device's before the ap
     Bun.color(tokens.colors.acorn.dark.canvas, "rgb"),
     "dark",
   ]);
+});
+
+test("a phone laid on its side keeps every page clear of the camera", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/", {
+    scheme: "light",
+    scale: 1,
+    size: { width: 874, height: 402 },
+  });
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setSafeAreaInsetsOverride", {
+    insets: { left: CAMERA, right: CAMERA },
+  });
+  for (const [route, edge] of [
+    ["/settings", "back-to-chat"],
+    ["/memory", "memory-part-recent"],
+    ["/browser", "back"],
+  ] as const) {
+    await page.goto(new URL(route, page.url()).href);
+    await page.getByTestId(edge).last().waitFor();
+    await expect
+      .poll(async () => (await page.getByTestId(edge).last().boundingBox())?.x)
+      .toBeGreaterThanOrEqual(CAMERA);
+  }
 });
