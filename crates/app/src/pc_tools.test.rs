@@ -222,6 +222,7 @@ async fn linked_with(
         name: home_config.name.clone(),
         address: None,
         window: false,
+        generation: None,
     };
     let address = office
         .linked

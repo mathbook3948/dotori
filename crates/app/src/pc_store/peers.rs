@@ -10,6 +10,7 @@ use dotori_connectors::peer::hub::LinkState;
 use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::SeenPeer;
 use dotori_connectors::versioned::immediate;
+use dotori_link::wire::Generation;
 use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -40,6 +41,14 @@ impl Keep for PcStore {
                 Ok(Some(book))
             })
         })
+    }
+
+    fn generation(&self) -> Result<Generation, String> {
+        self.held_generation()
+    }
+
+    fn adopt(&self, generation: &Generation) -> Result<(), String> {
+        self.take_generation(generation)
     }
 
     fn invite(&self) -> Option<Invite> {

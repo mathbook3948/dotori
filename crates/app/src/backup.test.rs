@@ -299,3 +299,28 @@ fn every_part_the_pcs_share_is_named_for_the_backup() {
     };
     assert_eq!(parts.keys().collect::<Vec<_>>(), SHARED_PARTS);
 }
+
+#[test]
+fn a_backup_holds_everything_a_restore_replaces() {
+    let pc = Pc::new();
+    let shared = pc.home.shared_data();
+    for path in shared.iter().filter(|path| !path.exists()) {
+        if path.extension() == Some(OsStr::new(SQLITE)) {
+            Connection::open(path)
+                .and_then(|store| store.execute_batch("CREATE TABLE made_up (one TEXT);"))
+                .expect("made");
+        }
+    }
+
+    let entries = entries(&pc.export(None));
+
+    for path in shared.iter().filter(|path| **path != pc.home.graph()) {
+        let name = format!("{DATA}/{}", name_of(path).expect("a name"));
+        assert!(
+            entries
+                .keys()
+                .any(|entry| *entry == name || entry.starts_with(&format!("{name}/"))),
+            "{name} is in no backup"
+        );
+    }
+}

@@ -355,6 +355,7 @@ mod linked {
             name: String::from("b"),
             address: None,
             window: false,
+            generation: None,
         };
         let address = a_hub.listening().expect("listening").to_string();
         join(

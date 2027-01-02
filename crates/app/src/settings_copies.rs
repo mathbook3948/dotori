@@ -8,7 +8,9 @@
 //! follows the settings, so a part taken from another PC applies as a change made here does.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
@@ -242,10 +244,10 @@ impl Shared {
 #[derive(Debug)]
 pub(crate) struct SettingsCopies {
     settings: PathBuf,
+    told_by: Mutex<BTreeSet<String>>,
 }
 
 /// The names of the settings parts every PC shares whole. The connectors are shared one by one.
-#[cfg(feature = "window")]
 pub(crate) const SHARED_PARTS: [&str; 10] = [
     "model",
     "chat_agent",
@@ -266,7 +268,15 @@ pub(crate) fn shares(heard: &Heard) -> bool {
 
 impl SettingsCopies {
     pub(crate) fn new(settings: PathBuf) -> Self {
-        Self { settings }
+        Self {
+            settings,
+            told_by: Mutex::default(),
+        }
+    }
+
+    /// Whether the PC with `key` gave its settings since dotori started, and they were taken.
+    pub(crate) fn took_from(&self, key: &str) -> bool {
+        self.told_by.lock().expect("unpoisoned").contains(key)
     }
 
     fn read(&self) -> Result<(Settings, Stamped), String> {
@@ -417,7 +427,14 @@ impl SettingsCopies {
             .into_iter()
             .filter(|connector| connector.at <= latest)
             .collect();
-        match self.take(times, shared, connectors, joining) {
+        let taken = self.take(times, shared, connectors, joining);
+        if taken.is_ok() {
+            self.told_by
+                .lock()
+                .expect("unpoisoned")
+                .insert(heard.public_key.clone());
+        }
+        match taken {
             Ok(true) => eprintln!(
                 "dotori: took newer settings from {}; they take effect when dotori starts again",
                 heard.device

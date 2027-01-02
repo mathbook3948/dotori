@@ -35,6 +35,7 @@ fn hello(pc: &Pc) -> Hello {
         name: pc.config.name.clone(),
         address: pc.config.address.clone(),
         window: false,
+        generation: None,
     }
 }
 
@@ -609,6 +610,14 @@ impl Keep for Deaf {
         self.kept.edit_book(edit)
     }
 
+    fn generation(&self) -> Result<Generation, String> {
+        self.kept.generation()
+    }
+
+    fn adopt(&self, generation: &Generation) -> Result<(), String> {
+        self.kept.adopt(generation)
+    }
+
     fn invite(&self) -> Option<crate::peer::Invite> {
         self.kept.invite()
     }
@@ -655,6 +664,14 @@ impl Keep for Slow {
     fn edit_book(&self, edit: &mut dyn FnMut(&mut Book) -> bool) -> Result<Option<Book>, String> {
         self.write();
         self.kept.edit_book(edit)
+    }
+
+    fn generation(&self) -> Result<Generation, String> {
+        self.kept.generation()
+    }
+
+    fn adopt(&self, generation: &Generation) -> Result<(), String> {
+        self.kept.adopt(generation)
     }
 
     fn invite(&self) -> Option<crate::peer::Invite> {
@@ -1208,4 +1225,175 @@ async fn an_answer_reaches_a_pc_that_lost_the_line_this_pc_still_holds() {
     let answered = heard_kind(&mut one_heard, "answered").await;
 
     assert_eq!(answered.public_key, two_key);
+}
+
+fn restored(count: u64) -> Generation {
+    Generation {
+        count,
+        at_ms: 1_700_000_000_000,
+        id: String::from("one"),
+    }
+}
+
+async fn linked_by_hand(
+    listening: &Pc,
+    dialing: &Pc,
+) -> [(Arc<Hub>, mpsc::UnboundedReceiver<Heard>); 2] {
+    let first = Hub::start(listening.config.clone()).await.expect("started");
+    let peer = |pc: &Pc, address: Option<String>| Peer {
+        device: pc.config.device.clone(),
+        name: pc.config.name.clone(),
+        public_key: hex(&pc.config.identity.public),
+        address,
+        since: now(),
+        heard: now(),
+        window: false,
+    };
+    let address = first.0.listening().expect("listening").to_string();
+    listening
+        .config
+        .keep
+        .edit_book(&mut |book| book.approve(peer(dialing, None)))
+        .expect("kept");
+    dialing
+        .config
+        .keep
+        .edit_book(&mut |book| book.approve(peer(listening, Some(address.clone()))))
+        .expect("kept");
+    let second = Hub::start(dialing.config.clone()).await.expect("started");
+    [first, second]
+}
+
+#[tokio::test]
+async fn a_pc_of_an_earlier_generation_learns_of_the_later_one_and_links_with_no_pc_of_it() {
+    for earlier_listens in [true, false] {
+        let (a, b) = (pc("a", true), pc("b", false));
+        let (earlier, later) = if earlier_listens { (&a, &b) } else { (&b, &a) };
+        later.config.keep.adopt(&restored(2)).expect("kept");
+        earlier.config.keep.adopt(&restored(1)).expect("kept");
+        let hubs = linked_by_hand(&a, &b).await;
+        let [(a_hub, _a_heard), (b_hub, _b_heard)] = &hubs;
+        let (earlier_hub, later_hub) = if earlier_listens {
+            (a_hub, b_hub)
+        } else {
+            (b_hub, a_hub)
+        };
+
+        let told = time::timeout(Duration::from_secs(10), earlier_hub.behind())
+            .await
+            .expect("told in time");
+
+        assert_eq!(told, restored(2));
+        assert!(
+            time::timeout(Duration::from_millis(300), later_hub.behind())
+                .await
+                .is_err(),
+            "the later one is behind nobody"
+        );
+        assert!(a_hub.linked().is_empty() && b_hub.linked().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn pcs_of_one_generation_link() {
+    let (a, b) = (pc("a", true), pc("b", false));
+    for pc in [&a, &b] {
+        pc.config.keep.adopt(&restored(3)).expect("kept");
+    }
+    let [(a_hub, _a_heard), (b_hub, _b_heard)] = linked_by_hand(&a, &b).await;
+    until("the two link", || {
+        a_hub.linked().len() == 1 && b_hub.linked().len() == 1
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_dotori_from_before_generations_links_until_a_backup_is_restored() {
+    let a = pc("a", true);
+    let b = pc("b", false);
+    let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    let b_key = hex(&b.config.identity.public);
+    let hello = hello(&b);
+    assert_eq!(hello.generation, None);
+    assert!(a_hub.shares_data_with(&b_key, &hello));
+
+    a.config.keep.adopt(&restored(1)).expect("kept");
+    a_hub.book();
+
+    assert!(!a_hub.shares_data_with(&b_key, &hello));
+}
+
+#[tokio::test]
+async fn a_new_pc_that_joins_counts_its_data_as_the_pc_it_joined_does() {
+    let (a, b) = (pc("a", true), pc("b", false));
+    a.config.keep.adopt(&restored(4)).expect("kept");
+    let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    join_with_code(&a, &a_hub, &b).await;
+
+    assert_eq!(b.config.keep.generation(), Ok(restored(4)));
+    let (b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
+    until("the two link", || {
+        a_hub.linked().len() == 1 && b_hub.linked().len() == 1
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_pc_that_takes_in_one_of_a_later_generation_keeps_its_own_and_is_behind() {
+    let (a, b) = (pc("a", true), pc("b", false));
+    a.config.keep.adopt(&restored(1)).expect("kept");
+    b.config.keep.adopt(&restored(4)).expect("kept");
+    let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    join_with_code(&a, &a_hub, &b).await;
+    let (_b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
+
+    let told = time::timeout(Duration::from_secs(10), a_hub.behind())
+        .await
+        .expect("told in time");
+
+    assert_eq!(told, restored(4));
+    assert_eq!(a.config.keep.generation(), Ok(restored(1)));
+}
+
+async fn join_with_code(inviting: &Pc, hub: &Hub, joining: &Pc) {
+    let code = Code {
+        public_key: inviting.config.identity.public,
+        secret: inviting
+            .config
+            .keep
+            .open_invite(now() + 600)
+            .expect("invite"),
+        addresses: Vec::new(),
+    };
+    let address = hub.listening().expect("listening").to_string();
+    join(
+        &joining.config.identity,
+        &hello(joining),
+        &code,
+        &[address],
+        joining.config.keep.as_ref(),
+    )
+    .await
+    .expect("joined");
+    until("the inviting PC approves it", || {
+        approved(
+            inviting.config.keep.as_ref(),
+            &joining.config.identity.public,
+        )
+    })
+    .await;
+}
+
+#[test]
+fn a_later_restore_orders_after_an_earlier_one() {
+    let one = restored(1);
+    let later = Generation {
+        at_ms: one.at_ms + 1,
+        ..one.clone()
+    };
+    let other = Generation {
+        id: String::from("two"),
+        ..one.clone()
+    };
+    assert!(Generation::default() < one && one < later && one < other && later < restored(2));
 }

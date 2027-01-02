@@ -148,6 +148,7 @@ async fn join_to(dialer: &HubConfig, listener: &Pc) {
         name: dialer.name.clone(),
         address: None,
         window: false,
+        generation: None,
     };
     let address = listener
         .linked

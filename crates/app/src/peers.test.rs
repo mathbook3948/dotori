@@ -233,6 +233,7 @@ async fn a_device_that_joined_with_the_invite_can_still_reach_this_pc_afterwards
         name: String::from("phone"),
         address: None,
         window: true,
+        generation: None,
     };
 
     join(

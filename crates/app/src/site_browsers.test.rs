@@ -83,6 +83,7 @@ async fn learns_before_and_after_linking(told_of_links: bool) {
         name: String::from("a"),
         address: None,
         window: false,
+        generation: None,
     };
     let address = b.hub.listening().expect("listening").to_string();
     join(

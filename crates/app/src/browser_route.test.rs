@@ -266,6 +266,7 @@ mod linked {
             name: format!("{name}-a"),
             address: None,
             window: false,
+            generation: None,
         };
         let address = b.hub.listening().expect("listening").to_string();
         join(

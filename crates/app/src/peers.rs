@@ -177,6 +177,7 @@ pub(crate) fn hello(home: &Home, settings: &Settings) -> Result<Hello, String> {
         name: config.name,
         address: config.address,
         window: false,
+        generation: Some(PcStore::new(home).held_generation()?),
     })
 }
 

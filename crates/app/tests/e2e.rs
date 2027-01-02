@@ -2532,3 +2532,130 @@ async fn what_is_sent_before_any_conversation_stays_as_small_as_it_was() {
         moved.join("\n")
     );
 }
+
+/// Ends the daemon and waits until it is gone, as a PC turned off.
+async fn turn_off(running: &mut Running) {
+    let _ = running.daemon.start_kill();
+    let _ = running.daemon.wait().await;
+}
+
+fn says(home: &Path, words: &str) -> bool {
+    recorded(home).iter().any(|line| line.contains(words))
+}
+
+/// Waits until the daemon at `running` quit by itself, and starts it again as its tray does.
+async fn starts_over(running: &mut Running) {
+    let ended = time::timeout(WAIT, running.daemon.wait())
+        .await
+        .expect("it quits in time")
+        .expect("it ended");
+    assert!(ended.success(), "{ended}");
+    assert!(kept(&running.home, "behind").is_some());
+    running.daemon = daemon(&running.home);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_restored_on_one_pc_takes_the_place_of_what_the_others_hold() {
+    const KEPT: &str = "백업하기 전에 한 말";
+    const UNDONE: &str = "백업한 뒤에 한 말";
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let [first, later, off] = ["restored-first", "restored-later", "restored-off"].map(home);
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let running = |home: &PathBuf| Running {
+        daemon: daemon(home),
+        home: home.clone(),
+    };
+    let mut first_runs = running(&first);
+    let mut later_runs = running(&later);
+    let mut off_runs = running(&off);
+    Window::open(&first).await.greeted().await;
+    takes_settings_from(&first, &later).await;
+    takes_settings_from(&first, &off).await;
+    let mut window = Window::open(&first).await;
+    ready(&mut window).await;
+    window.say(KEPT).await;
+    window.reply(model::OTHER).await;
+    until("every PC holds what was said", || {
+        [&first, &later, &off].iter().all(|home| says(home, KEPT))
+    })
+    .await;
+
+    turn_off(&mut first_runs).await;
+    let backup = home("restored-backup");
+    copy_folder(&first.join("data"), &backup);
+    first_runs.daemon = daemon(&first);
+    let mut window = Window::open(&first).await;
+    ready(&mut window).await;
+    window.say(UNDONE).await;
+    window.reply(model::OTHER).await;
+    until("the others hold it too", || {
+        [&later, &off].iter().all(|home| says(home, UNDONE))
+    })
+    .await;
+    turn_off(&mut off_runs).await;
+    turn_off(&mut first_runs).await;
+    let generation = r#"{"count":1,"at_ms":1700000000000,"id":"one"}"#;
+    std::fs::remove_dir_all(first.join("data")).expect("removed");
+    copy_folder(&backup, &first.join("data"));
+    keep(&first, "generation", generation);
+    first_runs.daemon = daemon(&first);
+
+    starts_over(&mut later_runs).await;
+    until("the PC that ran has the restored data", || {
+        kept(&later, "generation").is_some_and(|held| held == generation)
+            && kept(&later, "refilling").is_none()
+    })
+    .await;
+    assert!(says(&later, KEPT) && !says(&later, UNDONE));
+    #[cfg(target_os = "linux")]
+    {
+        keep(&off, "server", "on");
+        off_runs.daemon = support::daemon::server(&off);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        off_runs.daemon = daemon(&off);
+        starts_over(&mut off_runs).await;
+    }
+    until("the PC that was off has the restored data", || {
+        kept(&off, "generation").is_some_and(|held| held == generation)
+            && kept(&off, "refilling").is_none()
+    })
+    .await;
+    assert!(says(&off, KEPT) && !says(&off, UNDONE));
+    #[cfg(target_os = "linux")]
+    assert!(
+        matches!(off_runs.daemon.try_wait(), Ok(None)),
+        "a server starts over as the same process, which its service watches"
+    );
+    assert!(!says(&first, UNDONE));
+    until("both may run the assistant again", || {
+        [&later, &off]
+            .iter()
+            .all(|home| kept(home, "first_run").as_deref() == Some("done"))
+    })
+    .await;
+    for home in [&later, &off] {
+        assert!(home.join("put-aside").exists());
+    }
+
+    turn_off(&mut first_runs).await;
+    let mut window = Window::open(&off).await;
+    window
+        .until("what was said before the backup", |event| {
+            matches!(event, ToWindow::Owner { text, .. } if text.contains(KEPT)).then_some(())
+        })
+        .await;
+    ready(&mut window).await;
+    window.say("안녕").await;
+    window.reply(model::OTHER).await;
+    let _ = std::fs::remove_dir_all(&backup);
+}

@@ -86,6 +86,7 @@ impl PageLine {
             name: name.to_owned(),
             address: None,
             window: true,
+            generation: None,
         };
         let window =
             page::Window::start(&identity, &hello, pc, start).map_err(|error| failure(&error))?;

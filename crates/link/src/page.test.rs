@@ -18,6 +18,7 @@ fn hello(name: &str) -> Hello {
         name: name.to_owned(),
         address: None,
         window: false,
+        generation: None,
     }
 }
 

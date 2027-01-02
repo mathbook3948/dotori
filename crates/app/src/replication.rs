@@ -118,6 +118,19 @@ impl Replication {
         replication
     }
 
+    /// Whether this PC's graph has all that the PC that writes it gave when it last answered.
+    pub(crate) fn follows_closely(&self) -> bool {
+        let place = self.lock();
+        place.source.is_some()
+            && matches!(
+                place.last,
+                Some(Answered::Changes {
+                    more: false,
+                    leads: true
+                })
+            )
+    }
+
     fn known(&self) -> Vec<String> {
         let mut known = self.linked.hub.approved();
         known.extend(self.linked.hub.removed());
@@ -232,6 +245,7 @@ impl Replication {
                 false
             } else {
                 place.source = Some(main);
+                place.last = None;
                 place.waiting = false;
                 place.taking = None;
                 true

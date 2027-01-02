@@ -296,6 +296,8 @@ impl Hub {
                     .find(&hex(&line.public_key))
                     .is_some_and(|peer| peer.window != line.hello.window) => {}
             Ok((line, Start::Link)) if line.hello.window => self.open_window(line),
+            Ok((line, Start::Link))
+                if !self.shares_data_with(&hex(&line.public_key), &line.hello) => {}
             Ok((line, Start::Link)) => {
                 let dialer = line.public_key;
                 self.take(line, dialer).await;
@@ -425,6 +427,9 @@ impl Hub {
             }
             Err(Refused::Removed | Refused::Failed(_)) => return false,
         };
+        if !self.shares_data_with(key, &line.hello) {
+            return false;
+        }
         let dialer = self.config.identity.public;
         Arc::clone(self).take(line, dialer).await;
         true

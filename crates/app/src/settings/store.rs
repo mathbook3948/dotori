@@ -27,7 +27,6 @@ use super::Settings;
 use super::UNCHOSEN_MS;
 use super::connector_of_time;
 use super::connector_time;
-#[cfg(feature = "window")]
 use crate::settings_copies::SHARED_PARTS;
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
@@ -54,6 +53,7 @@ pub(crate) fn kept_at(path: &Path, parts: Value) {
         .expect("settings")
         .save(path)
         .expect("saved");
+    let_go(path);
 }
 
 /// A number that changes whenever the settings at `path` change, 0 before any were kept, or
@@ -100,6 +100,12 @@ fn file_id(path: &Path) -> Option<FileId> {
 type Held = Arc<Mutex<Option<Opened>>>;
 
 static HELD: Mutex<BTreeMap<(PathBuf, Use), Held>> = Mutex::new(BTreeMap::new());
+
+/// Closes the settings file at `path` as this process holds it open, so the file can be moved:
+/// Windows moves no file that is open.
+pub(crate) fn let_go(path: &Path) {
+    locked(&HELD).retain(|(held, _), _| held != path);
+}
 
 fn with<T>(
     path: &Path,
@@ -366,7 +372,16 @@ fn stamp_connectors(
 /// should be a copy: the parts the PCs do not share, and the connectors that stay on one PC.
 #[cfg(feature = "window")]
 pub(crate) fn leave_only_shared(path: &Path) -> Result<(), String> {
-    let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
+    leave_only(path, true)
+}
+
+/// Takes everything the PCs share out of the settings file at `path`, with when it changed, so a
+/// PC that links next gives its own.
+pub(crate) fn leave_only_own(path: &Path) -> Result<(), String> {
+    leave_only(path, false)
+}
+
+fn leave_only(path: &Path, shared: bool) -> Result<(), String> {
     let connection = open(path)?;
     immediate(&connection, |connection| {
         let found: Option<String> = connection
@@ -381,25 +396,26 @@ pub(crate) fn leave_only_shared(path: &Path) -> Result<(), String> {
             .transpose()
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?
             .unwrap_or_default();
-        let (shared, own): (Vec<_>, Vec<_>) = found.into_iter().partition(RelaySettings::shared);
-        for connector in own {
-            let key = connector_time(&connector.name);
-            connection.execute("DELETE FROM part_times WHERE name = ?1", [key])?;
-        }
+        let (stays, goes): (Vec<_>, Vec<_>) = found
+            .into_iter()
+            .partition(|connector| connector.shared() == shared);
         connection.execute(
             "UPDATE parts SET value = ?2 WHERE name = ?1",
-            params![CONNECTORS, serde_json::json!(shared).to_string()],
+            params![CONNECTORS, serde_json::json!(stays).to_string()],
         )?;
+        let named = |list: &[RelaySettings], name: &str| list.iter().any(|one| one.name == name);
         for table in ["parts", "part_times"] {
             let names: Vec<String> = connection
                 .prepare(&format!("SELECT name FROM {table}"))?
                 .query_map([], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             for name in names {
-                if name != CONNECTORS
-                    && connector_of_time(&name).is_none()
-                    && !SHARED_PARTS.contains(&name.as_str())
-                {
+                let kept = match connector_of_time(&name) {
+                    Some(connector) if shared => !named(&goes, connector),
+                    Some(connector) => named(&stays, connector),
+                    None => name == CONNECTORS || SHARED_PARTS.contains(&name.as_str()) == shared,
+                };
+                if !kept {
                     connection.execute(&format!("DELETE FROM {table} WHERE name = ?1"), [name])?;
                 }
             }
@@ -407,7 +423,7 @@ pub(crate) fn leave_only_shared(path: &Path) -> Result<(), String> {
         Ok(())
     })
     .and_then(|()| connection.execute_batch("PRAGMA journal_mode = DELETE; VACUUM"))
-    .map_err(fail)
+    .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn unchosen(name: &str, value: Option<&Value>) -> bool {
