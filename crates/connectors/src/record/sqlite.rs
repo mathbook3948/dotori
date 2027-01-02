@@ -210,6 +210,7 @@ impl SqliteStore {
                          AND json_extract(line, '$.entry.spec.provider') = ?1 \
                          AND json_extract(line, '$.entry.stopped') IS NOT TRUE \
                          AND json_extract(line, '$.entry.result.failed') IS NOT ?2 \
+                         AND json_extract(line, '$.entry.result.failed') IS NOT 'stopped' \
                          ORDER BY id DESC LIMIT 1",
                         [provider.as_str(), CUT_OFF],
                         |row| row.get(0),

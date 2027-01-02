@@ -128,6 +128,7 @@ async fn a_listed_provider_says_how_its_newest_job_went_over_an_older_failure() 
         .append(vec![
             returned(SubSessionOutcome::Finished(String::from("done"))),
             returned(SubSessionOutcome::Stopped(String::from("stopped"))),
+            returned(SubSessionOutcome::Failed(String::from("stopped"))),
             returned(cut),
         ])
         .await
