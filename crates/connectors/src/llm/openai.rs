@@ -585,8 +585,8 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
             .unwrap_or_else(|| String::from("{}"));
         uses.push(Use { id, name, input });
     }
-    let unsent = wrote.filter(|_| uses.is_empty());
     let decided = reply::decide(uses);
+    let unsent = decided.unsent(wrote);
     let trace = Trace {
         raw: response.output.to_owned(),
         ids: decided.ids,

@@ -37,6 +37,7 @@ use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::llm::ModelRequest;
 use crate::llm::SummaryRequest;
+use crate::llm::Unsent;
 use crate::message::Address;
 use crate::message::Content;
 use crate::message::Incoming;
@@ -356,7 +357,10 @@ fn run_reply(
         effects.extend(call_model(state, topic));
     } else if let Some(text) = reply
         .unsent
-        .filter(|text| !reminded && worth_asking(&state.topic_mut(topic).conversation, text))
+        .filter(|unsent| {
+            !reminded && worth_asking(topic, &state.topic_mut(topic).conversation, unsent)
+        })
+        .map(|unsent| unsent.text)
     {
         state
             .topic_mut(topic)
@@ -403,13 +407,36 @@ fn only_repeats(conversation: &[Entry], actions: &[Action]) -> bool {
         })
 }
 
-fn worth_asking(conversation: &[Entry], text: &str) -> bool {
+fn worth_asking(topic: &Option<String>, conversation: &[Entry], unsent: &Unsent) -> bool {
+    let text = unsent.text.as_str();
     if !text.chars().any(char::is_alphanumeric) {
+        return false;
+    }
+    if unsent.ended && !owes_words(topic, conversation) {
         return false;
     }
     !said_since_it_heard(conversation).any(
         |action| matches!(action, Action::Say { content, .. } if content.as_str().contains(text)),
     )
+}
+
+fn owes_words(topic: &Option<String>, conversation: &[Entry]) -> bool {
+    conversation
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Acted { actions, .. } => actions
+                .iter()
+                .any(|action| matches!(action, Action::Say { .. }))
+                .then_some(false),
+            Entry::Heard { message, .. } => {
+                let already_shown = topic.is_none() && message.address.is_answer();
+                Some(!already_shown)
+            }
+            Entry::ToolReturned { .. } | Entry::SubSessionReturned { .. } => Some(true),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 fn said_since_it_heard(conversation: &[Entry]) -> impl Iterator<Item = &Action> {

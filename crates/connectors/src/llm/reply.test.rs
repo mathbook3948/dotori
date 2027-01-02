@@ -127,9 +127,9 @@ fn built_in_tools_come_first_and_win_a_name_clash() {
 
     assert_eq!(
         names,
-        vec!["say", "delegate", "read_file", "list_providers"]
+        vec!["say", "end_turn", "delegate", "read_file", "list_providers"]
     );
-    assert_eq!(undelegating, vec!["say", "read_file"]);
+    assert_eq!(undelegating, vec!["say", "end_turn", "read_file"]);
     for spec in tools(&listing) {
         serde_json::from_str::<serde_json::Value>(&spec.input_schema).expect("valid schema");
     }
@@ -321,7 +321,8 @@ async fn a_call_whose_file_cannot_be_had_is_turned_down_and_the_rest_go_on() {
         kept.rejected,
         [Rejected {
             id: String::from("a"),
-            detail: String::from("no such file")
+            detail: String::from("no such file"),
+            ended: false,
         }]
     );
 }
@@ -406,4 +407,47 @@ fn a_reply_that_leaves_nothing_out_or_carries_bound_thinking_is_kept_to_the_lett
         let raw = RawValue::from_string(String::from(written)).expect("json");
         assert_eq!(with_done(raw, true).get(), written);
     }
+}
+
+#[test]
+fn end_turn_ends_the_turn_and_keeps_what_was_written_beside_it() {
+    let decided = decide(vec![call("a", END_TURN, "{}")]);
+
+    assert!(decided.actions.is_empty());
+    assert!(!decided.more, "the model is not called again");
+    assert_eq!(
+        decided.unsent(Some(String::from("All read already."))),
+        Some(Unsent {
+            text: String::from("All read already."),
+            ended: true,
+        })
+    );
+}
+
+#[test]
+fn end_turn_settles_a_say_that_did_not_tell_whether_it_was_the_last() {
+    let say = call("a", SAY, r#"{"thread":1,"text":"hi"}"#);
+    assert!(!decide(vec![say.clone(), call("b", END_TURN, "{}")]).more);
+
+    let turned_down = call("c", SAY, r#"{"text":"hi"}"#);
+    assert!(
+        decide(vec![turned_down, call("b", END_TURN, "{}")]).more,
+        "a call that was turned down is still told"
+    );
+}
+
+#[test]
+fn a_pc_on_an_older_version_still_finds_a_result_for_end_turn() {
+    #[derive(Deserialize)]
+    struct Older {
+        id: String,
+        detail: String,
+    }
+    let decided = decide(vec![call("a", END_TURN, "{}")]);
+
+    let kept = serde_json::to_string(&decided.rejected).expect("JSON");
+    let older: Vec<Older> = serde_json::from_str(&kept).expect("an older reader takes it");
+
+    assert_eq!(older[0].id, "a");
+    assert_eq!(older[0].detail, ENDED);
 }

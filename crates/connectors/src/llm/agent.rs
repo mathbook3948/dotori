@@ -22,6 +22,7 @@ use dotori_core::llm::ModelRequest;
 use dotori_core::llm::ModelTrace;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
+use dotori_core::llm::Unsent;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_mcp::Given;
@@ -282,6 +283,7 @@ struct Live {
     held: Vec<Held>,
     busy: bool,
     later: Vec<Piece>,
+    ended: bool,
     prompts: mpsc::UnboundedSender<Vec<Piece>>,
     events: mpsc::UnboundedReceiver<Event>,
     _tasks: Vec<Aborted>,
@@ -481,6 +483,7 @@ impl Live {
             held: Vec::new(),
             busy: false,
             later: Vec::new(),
+            ended: false,
             prompts,
             events,
             _tasks: tasks,
@@ -624,7 +627,15 @@ impl Live {
                         input: input.to_string(),
                     }]);
                     if let Some(rejected) = decided.rejected.into_iter().next() {
-                        let _ = answer.send(Err(rejected.detail));
+                        self.ended |= rejected.ended;
+                        let _ = answer.send(if rejected.ended {
+                            Ok(Given {
+                                text: rejected.detail,
+                                pictures: Vec::new(),
+                            })
+                        } else {
+                            Err(rejected.detail)
+                        });
                         continue;
                     }
                     self.held.push(Held { id, answer });
@@ -638,6 +649,7 @@ impl Live {
                 Event::Ended(Ok(text)) => {
                     self.busy = false;
                     self.held.clear();
+                    let ended = std::mem::take(&mut self.ended);
                     if !self.later.is_empty() {
                         let later = std::mem::take(&mut self.later);
                         self.take(Step::Prompt(later));
@@ -648,7 +660,10 @@ impl Live {
                         actions: Vec::new(),
                         more: false,
                         trace: None,
-                        unsent: (!text.is_empty()).then(|| text.to_owned()),
+                        unsent: (!text.is_empty()).then(|| Unsent {
+                            text: text.to_owned(),
+                            ended,
+                        }),
                     });
                 }
                 Event::Ended(Err(why)) => return Err(ModelError::other(why)),

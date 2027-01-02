@@ -43,7 +43,7 @@ fn queued(thread: ThreadRef) -> String {
     )
 }
 const CALLED_AGAIN: &str = "You are called again now. Send what is still to come, without \
-                            repeating what went out. If that was all, reply with nothing.";
+                            repeating what went out. If that was all, call end_turn.";
 const JOB_ANSWERS: &str = "Its result, or why it did not start, arrives as a message of its own.";
 const WHY_ARRIVES: &str = "Why arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
@@ -51,7 +51,7 @@ const NOTHING_NEW: &str = "Nothing new has happened.";
 const UNSENT: &str = "Only you saw this text from your last reply, because it was not sent \
                       with `say`. What you sent with `say` already went out, so do not send it \
                       again. If this text was meant for someone, send it with `say` now. If \
-                      not, reply with nothing.";
+                      not, call end_turn, and do not tell anyone that there was nothing to send.";
 const LEFT_OUT: &str = "<earlier_conversation_left_out>The start of this conversation is not \
                         shown, to keep it short. Search memory for what was said \
                         before.</earlier_conversation_left_out>";
@@ -592,7 +592,7 @@ impl Builder {
                         id: rejected.id,
                         from: None,
                         text: rejected.detail,
-                        failed: true,
+                        failed: !rejected.ended,
                     });
                 }
                 Some(with_done(trace.raw, done_talking))
