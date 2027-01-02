@@ -176,6 +176,7 @@ function Bubble({
             ? styles.ownerBubble
             : styles.assistantBubble,
         whole ? styles.assistantWhole : null,
+        blank || line.quote === null ? null : styles.answerBubble,
         pointed ? styles.lineWords : null,
       ]}
     >

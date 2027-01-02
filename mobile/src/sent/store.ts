@@ -267,6 +267,20 @@ export function sentStore(
     );
   }
 
+  function turned() {
+    queue = queue.filter((one) => one.then !== null);
+    seen = null;
+    const going = [...(active === null ? [] : [active]), ...queue];
+    const { coming } = got.snapshot();
+    change({
+      coming: new Map(
+        going.map(({ file }) => [file.id, coming.get(file.id) ?? 0] as const),
+      ),
+      away: new Set(),
+    });
+    back();
+  }
+
   function back() {
     linked = true;
     lookAtLines();
@@ -280,8 +294,7 @@ export function sentStore(
       } else if (event.kind === "closed") {
         cut();
       } else if (event.kind === "again") {
-        cut();
-        back();
+        turned();
       }
     });
     const unwatch = chat.subscribe(lookAtLines);
