@@ -40,6 +40,7 @@ use crate::message::Role;
 use crate::message::Sender;
 use crate::record::Record;
 use crate::runtime::Delivered;
+use crate::runtime::fakes::EndedUnheard;
 use crate::runtime::fakes::FakeChannel;
 use crate::runtime::fakes::FakeChannelProbe;
 use crate::runtime::fakes::FnModel;
@@ -55,6 +56,7 @@ use crate::sub_session::CUT_OFF;
 use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::Running;
 use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
@@ -2107,5 +2109,47 @@ fn what_an_agent_heard_last_is_recorded_even_when_a_delivery_took_all_the_time_t
             stored(&store)
         );
         assert_eq!(left.len(), 1);
+    });
+}
+
+#[test]
+fn the_end_of_left_work_that_nobody_heard_yet_is_recorded_as_the_agent_stops() {
+    block_on(async {
+        let store = Arc::new(MemoryStore::default());
+        let (app, mut probe) = FakeChannel::new("app");
+        let mut ports = ports(app, Vec::new());
+        ports.records = Arc::clone(&store) as _;
+        ports.ends = Arc::new(EndedUnheard);
+        ports.model = Arc::new(model(|request| match tool_result(&request) {
+            Some(_) => say(last_heard(&request), "it goes on"),
+            None => ModelReply {
+                actions: vec![tool_call()],
+                ..silence()
+            },
+        }));
+        ports.toolbox = Arc::new(FnToolbox(Box::new(|_| {
+            Box::pin(async {
+                Ok(ToolOutput {
+                    running: Some(Running {
+                        id: String::from("c1"),
+                        pc: None,
+                    }),
+                    ..ToolOutput::from("still running")
+                })
+            })
+        })));
+        let agent = Agent::spawn(config(Duration::from_secs(1)), ports)
+            .await
+            .expect("valid");
+        owner_says(&probe, "m1", "build it");
+        assert_eq!(next(&mut probe.delivered).await.1, "it goes on");
+
+        let _ = agent.quit().await;
+
+        let ends = stored(&store)
+            .iter()
+            .filter(|entry| matches!(entry, Entry::ToolReturned { result: Err(_), .. }))
+            .count();
+        assert_eq!(ends, 1, "{:?}", stored(&store));
     });
 }

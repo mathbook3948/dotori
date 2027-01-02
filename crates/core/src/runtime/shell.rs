@@ -19,6 +19,7 @@ use crate::agent::Event;
 use crate::agent::GatherId;
 use crate::agent::Left;
 use crate::agent::SummaryId;
+use crate::agent::left_running;
 use crate::agent::step;
 use crate::channel::AppWindow;
 use crate::channel::Channel;
@@ -306,6 +307,7 @@ impl Shell {
         while let Ok(event) = self.ends.try_recv() {
             self.take_last(&mut state, event);
         }
+        self.take_ends(&mut state);
         locked(&self.acks).clear();
         self.record_new(&mut state);
         let _ = self.stored().await;
@@ -374,6 +376,29 @@ impl Shell {
             if let Effect::Show(traffic) = effect {
                 let _ = self.shows.send(ToShow::Traffic(traffic));
             }
+        }
+    }
+
+    fn take_ends(&self, state: &mut AgentState) {
+        let ended: Vec<Event> = state
+            .topics
+            .iter()
+            .flat_map(|(topic, ts)| {
+                left_running(&ts.conversation)
+                    .into_iter()
+                    .filter_map(|(call, running)| {
+                        Some(Event::ReturnedLate {
+                            topic: topic.clone(),
+                            call,
+                            result: self.left_running.ended(&running)?,
+                            record: true,
+                            ack: None,
+                        })
+                    })
+            })
+            .collect();
+        for event in ended {
+            self.take_last(state, event);
         }
     }
 

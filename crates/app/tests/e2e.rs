@@ -1504,6 +1504,7 @@ impl GoesOn {
         window.say("확인 명령 실행해 줘").await;
         window.reply(model::GOES_ON).await;
         there.reply(model::GOES_ON).await;
+        until("the command starts", || times(&ran) == 1).await;
         Self {
             first,
             later,
@@ -1572,6 +1573,7 @@ async fn a_long_command_ends_with_dotori_and_the_next_start_tells_so() {
     window.greeted().await;
     window.say("확인 명령 실행해 줘").await;
     window.reply(model::GOES_ON).await;
+    until("the command starts", || times(&ran) == 1).await;
 
     let _asking = Window::ask_to_quit(&home).await;
     time::timeout(Duration::from_secs(20), running.daemon.wait())

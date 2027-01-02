@@ -268,6 +268,23 @@ impl Ends for NeverEnds {
     fn end_of(&self, _: Running) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(future::pending())
     }
+
+    fn ended(&self, _: &Running) -> Option<Result<ToolOutput, ToolError>> {
+        None
+    }
+}
+
+/// Work that ended, which the one who waits for its end has not heard yet.
+pub(crate) struct EndedUnheard;
+
+impl Ends for EndedUnheard {
+    fn end_of(&self, _: Running) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(future::pending())
+    }
+
+    fn ended(&self, _: &Running) -> Option<Result<ToolOutput, ToolError>> {
+        Some(Err(ToolError::new(String::from("stopped with dotori"))))
+    }
 }
 
 pub(crate) fn idle_sub_sessions() -> Arc<dyn SubSessionRunner> {

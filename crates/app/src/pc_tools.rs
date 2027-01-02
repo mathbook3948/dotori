@@ -1036,6 +1036,16 @@ impl Ends for PcTools {
             }
         })
     }
+
+    fn ended(&self, running: &Running) -> Option<Result<ToolOutput, ToolError>> {
+        if let (Some(pc), Some(linked)) = (&running.pc, self.linked.get())
+            && *pc != linked.own
+        {
+            return None;
+        }
+        let ended = self.basic.commands.ended(&running.id)?;
+        Some(ended.map(ToolOutput::from).map_err(ToolError::from))
+    }
 }
 
 fn on_pc(output: ToolOutput, pc: Option<String>) -> ToolOutput {
