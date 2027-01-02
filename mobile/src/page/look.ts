@@ -2,6 +2,7 @@ import { StyleSheet } from "react-native";
 import {
   inkOn,
   palettes,
+  perScheme,
   rounded,
   size,
   soft,
@@ -302,6 +303,6 @@ function sheet(scheme: Scheme) {
   });
 }
 
-export const pageSheets = { light: sheet("light"), dark: sheet("dark") };
+export const pageSheets = perScheme(sheet);
 
 export type PageSheet = (typeof pageSheets)["light"];

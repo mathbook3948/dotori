@@ -90,6 +90,22 @@ test("the owner's words and the assistant's replies become lines", () => {
   });
 });
 
+test("a line's words are read once, when the line is first drawn", () => {
+  const asked: string[] = [];
+  const line = heardLine(
+    '{"kind":"reply","text":"hello","files":[]}',
+    "1",
+    (text) => {
+      asked.push(text);
+      return plainBlocks(text);
+    },
+  );
+  expect(asked).toEqual([]);
+  expect(line?.blocks).toEqual(plainBlocks("hello"));
+  expect(line?.blocks).toBe(line?.blocks);
+  expect(asked).toEqual(["hello"]);
+});
+
 test("a line keeps the earlier line it answers", () => {
   expect(
     heardLine(

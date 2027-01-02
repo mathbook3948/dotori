@@ -1,6 +1,7 @@
 import { Platform, useColorScheme } from "react-native";
 import { useSyncExternalStore } from "react";
 import { FONT } from "./font";
+import { once } from "./once";
 import { worn } from "./tint/worn";
 import { tokens } from "./theme.gen";
 
@@ -32,6 +33,21 @@ export const typography = {
   hint: { ...tokens.typography.hint, ...written },
   code: { ...tokens.typography.code, fontFamily: MONO },
 } satisfies Record<keyof typeof tokens.typography, object>;
+
+export function perScheme<T>(
+  make: (scheme: Scheme) => T,
+): Readonly<Record<Scheme, T>> {
+  const light = once(() => make("light"));
+  const dark = once(() => make("dark"));
+  return {
+    get light() {
+      return light();
+    },
+    get dark() {
+      return dark();
+    },
+  };
+}
 
 export function useScheme(): Scheme {
   const system = useColorScheme() === "dark" ? "dark" : "light";

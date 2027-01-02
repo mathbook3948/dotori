@@ -77,3 +77,11 @@ test("a row put back where it was, or a drag the phone called off, keeps nothing
   await off.landed;
   expect(off.kept).toEqual([]);
 });
+
+test("a native view, which has the name of a listener but no listener, is left alone", () => {
+  const heard: string[] = [];
+  const arranging = arrangingStore<{ readonly id: string }>(() => {});
+  arranging.stills({ addEventListener: undefined });
+  arranging.stills({ addEventListener: (kind: string) => heard.push(kind) });
+  expect(heard).toEqual(["touchmove"]);
+});
