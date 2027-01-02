@@ -1794,6 +1794,22 @@ test("a channel left a moment ago comes back as it was drawn, with nothing to pl
   expect(grown.items[0]).toBe(first.items[0]);
 });
 
+test("nothing another PC said is kept once this one is joined", () => {
+  const { link, replays, send } = keepingLink(new Map());
+  const store = keepingStore(link);
+  visit(store, replays, null, "1", "2");
+  visit(store, replays, "work", "3");
+  expect(store.snapshot().kept).toHaveLength(1);
+
+  send({ kind: "forgot" });
+  send({ kind: "recalling" });
+  send({ kind: "topics", list: [], defaultUnread: false });
+  send({ kind: "recalled" });
+  store.arrived(store.snapshot().id);
+  expect(store.snapshot().kept).toEqual([]);
+  expect(store.snapshot().lines).toEqual([]);
+});
+
 test("words still coming for the channel just left do not join the one come back to", () => {
   const { link, send, replays } = keepingLink(new Map());
   const store = keepingStore(link);

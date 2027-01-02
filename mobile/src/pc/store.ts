@@ -90,6 +90,7 @@ export function connectionStore(
   }
 
   function tellNothingSaid() {
+    tell({ kind: "forgot" });
     tell({ kind: "recalling" });
     tell({ kind: "topics", list: [], defaultUnread: false });
     tell({ kind: "recalled" });

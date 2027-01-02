@@ -216,6 +216,12 @@ function itemsOf(lines: readonly Line[], cards: readonly Card[]): Item[] {
   ]);
 }
 
+function drawnOf(item: Item): unknown {
+  return item.kind === "line"
+    ? item
+    : { ...item, card: { ...item.card, fresh: false, after: 0 } };
+}
+
 const ANSWERS: Readonly<Record<Answer, readonly Answer[]>> = {
   waiting: ["sent", "allowed", "declined", "lapsed"],
   sent: ["allowed", "declined", "lapsed", "done"],
@@ -446,6 +452,7 @@ export function chatStore(
   let talks = 0;
   let waitedFrom = 0;
   const strayed = new Set<string>();
+  const forgotten = new Set<string>();
 
   function pcClock(): number {
     return now().getTime() - ahead;
@@ -841,6 +848,7 @@ export function chatStore(
     const stays =
       before.topic !== topic &&
       !strayed.has(before.id) &&
+      !forgotten.has(before.id) &&
       before.items.length > 0 &&
       isListed(before.topic, chat.topics);
     return [...(stays ? [{ ...before, working: false }] : []), ...others].slice(
@@ -913,7 +921,7 @@ export function chatStore(
         ? known
         : null;
     const lines = shared(was?.lines ?? [], chat.lines);
-    const items = shared(was?.items ?? [], itemsOf(lines, cards));
+    const items = shared(was?.items ?? [], itemsOf(lines, cards), drawnOf);
     shownTopic = topic;
     talks += was === null ? 1 : 0;
     show({
@@ -986,6 +994,9 @@ export function chatStore(
         } else if (event.kind === "again" || event.kind === "recalling") {
           live = false;
           early = [event];
+        } else if (event.kind === "forgot") {
+          forgotten.add(talkNow().id);
+          change({ ...chat, kept: [] });
         } else if (event.kind === "closed") {
           early = [];
           hear(event);

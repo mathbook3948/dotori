@@ -61,21 +61,10 @@ export type Line = {
 };
 
 export function retold(line: Line, to: Partial<Omit<Line, "blocks">>): Line {
-  const { id, speaker, origin, text, files, at, quote, from } = line;
-  return {
-    id,
-    speaker,
-    origin,
-    text,
-    files,
-    at,
-    quote,
-    ...(from === undefined ? {} : { from }),
-    ...to,
-    get blocks() {
-      return line.blocks;
-    },
-  };
+  return Object.create(Object.prototype, {
+    ...Object.getOwnPropertyDescriptors(line),
+    ...Object.getOwnPropertyDescriptors(to),
+  });
 }
 
 export type From = { readonly topic: string; readonly name: string };
@@ -943,6 +932,7 @@ export type LinkEvent =
       readonly gone: readonly string[];
     }
   | { readonly kind: "again" }
+  | { readonly kind: "forgot" }
   | { readonly kind: "recalling" }
   | { readonly kind: "recalled" }
   | { readonly kind: "live"; readonly at: number | null }

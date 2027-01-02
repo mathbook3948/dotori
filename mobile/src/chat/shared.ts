@@ -1,16 +1,11 @@
-const DRAWN_ANEW: ReadonlySet<string> = new Set([
-  "fresh",
-  "after",
-  "blocks",
-  "body",
-]);
-
 function isThing(value: unknown): value is object {
   return typeof value === "object" && value !== null;
 }
 
 function named(thing: object): readonly string[] {
-  return Object.keys(thing).filter((name) => !DRAWN_ANEW.has(name));
+  return Object.entries(Object.getOwnPropertyDescriptors(thing))
+    .filter(([, { enumerable, get }]) => enumerable && get === undefined)
+    .map(([name]) => name);
 }
 
 function alike(one: unknown, other: unknown): boolean {
@@ -42,9 +37,13 @@ export function sameOr<T>(was: T | undefined, next: T): T {
 export function shared<T extends { readonly id: string }>(
   was: readonly T[],
   next: readonly T[],
+  compared: (one: T) => unknown = (one) => one,
 ): readonly T[] {
   const known = new Map(was.map((one) => [one.id, one]));
-  const list = next.map((one) => sameOr(known.get(one.id), one));
+  const list = next.map((one) => {
+    const old = known.get(one.id);
+    return old !== undefined && alike(compared(old), compared(one)) ? old : one;
+  });
   const same =
     list.length === was.length && list.every((one, at) => one === was[at]);
   return same ? was : list;

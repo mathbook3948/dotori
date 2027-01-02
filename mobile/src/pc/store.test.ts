@@ -222,6 +222,7 @@ async function until(check: () => boolean) {
 }
 
 const UNKEPT: readonly LinkEvent[] = [
+  { kind: "forgot" },
   { kind: "recalling" },
   { kind: "topics", list: [], defaultUnread: false },
   { kind: "recalled" },
