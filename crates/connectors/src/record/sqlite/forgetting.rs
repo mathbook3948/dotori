@@ -1,10 +1,12 @@
 //! Forgetting records the owner asked to forget, here and from the other PCs, and describing
 //! them first so the owner can recognize them.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use dotori_core::conversation::Entry;
+use dotori_core::conversation::MessageRef;
 use dotori_core::record::RecordError;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -39,6 +41,13 @@ pub struct Forgotten {
 pub struct Forgot {
     pub list: Vec<Forgotten>,
     pub entries: Vec<Entry>,
+}
+
+/// What `forget_told` found: the summaries it forgot, and the messages that got one of the facts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    pub list: Vec<Forgotten>,
+    pub messages: Vec<MessageRef>,
 }
 
 /// What `take_forgotten` did. `taken` says how many records were new here, and `summaries` are
@@ -327,6 +336,68 @@ impl SqliteStore {
                 list: found.into_iter().map(|(_, forgotten)| forgotten).collect(),
                 entries,
             })
+        })
+        .await
+    }
+
+    /// Forgets the summaries that may tell one of the erased memory `facts`: the ones made after
+    /// the first message of their topic that got it. The messages themselves stay.
+    pub async fn forget_told(&self, facts: Vec<String>) -> Result<Told, RecordError> {
+        self.with(move |book, folder, _| {
+            let mut messages = Vec::new();
+            let mut earliest = BTreeMap::<Option<String>, String>::new();
+            for year in years(folder)? {
+                let rows: Vec<(String, String)> = book
+                    .year(folder, year)?
+                    .prepare("SELECT id, line FROM records WHERE kind = 'recalled'")
+                    .and_then(|mut query| {
+                        query
+                            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                            .collect()
+                    })
+                    .map_err(fail)?;
+                for (id, line) in rows {
+                    if !facts.iter().any(|fact| line.contains(fact.as_str())) {
+                        continue;
+                    }
+                    let Ok(record) = parse(&line) else {
+                        continue;
+                    };
+                    let Entry::Recalled {
+                        message,
+                        facts: got,
+                    } = record.entry
+                    else {
+                        continue;
+                    };
+                    if !got.iter().any(|got| facts.contains(got)) {
+                        continue;
+                    }
+                    messages.push(message);
+                    earliest
+                        .entry(record.topic)
+                        .and_modify(|known| {
+                            if id < *known {
+                                known.clone_from(&id);
+                            }
+                        })
+                        .or_insert(id);
+                }
+            }
+            let mut list = Vec::new();
+            for (topic, id) in earliest {
+                for (year, id, device) in
+                    summaries_after(book, folder, &id, Some(topic.as_deref()))?
+                {
+                    let summary = Forgotten { id, device };
+                    forget_in(book.year(folder, year)?, &summary, true)?;
+                    list.push(summary);
+                }
+            }
+            if !list.is_empty() {
+                settle(book, folder)?;
+            }
+            Ok(Told { list, messages })
         })
         .await
     }

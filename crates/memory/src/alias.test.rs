@@ -128,6 +128,89 @@ async fn a_joined_entity_becomes_an_alias_that_later_facts_join_too() {
 }
 
 #[tokio::test]
+async fn facts_about_an_entity_joined_into_another_are_compared_again() {
+    let (memory, mother, mom) = mother_twice().await;
+    while let Some(fact) = memory.untidied_fact(1).await.expect("read") {
+        memory
+            .tidy_facts(1, vec![fact.id], super::super::Tidying::default())
+            .await
+            .expect("compared");
+    }
+
+    memory
+        .tidy_entities(1, Vec::new(), joined(vec![(mother, vec![mom])]))
+        .await
+        .expect("joined");
+
+    let again = memory.untidied_fact(1).await.expect("read").expect("one");
+    assert_eq!(again.text, "엄마는 부산에 산다");
+    memory
+        .tidy_facts(1, vec![again.id], super::super::Tidying::default())
+        .await
+        .expect("compared");
+    assert!(memory.untidied_fact(1).await.expect("read").is_none());
+}
+
+#[tokio::test]
+async fn facts_about_a_thing_are_found_by_any_of_its_names_and_those_told_come_first() {
+    let config = config();
+    record(&config, &[("heard", Some("owner"), Some("노트북 얘기"))]);
+    let memory = memory(config);
+    let thing = |name: &str| EntityName {
+        kind: String::from("thing"),
+        name: name.to_owned(),
+    };
+    for (text, about, source) in [
+        ("노트북은 은색이다", "노트북", FactSource::Extracted),
+        ("휴대폰은 검은색이다", "휴대폰", FactSource::Extracted),
+        (
+            "회사 일은 노트북에서 한다",
+            "laptop.local",
+            FactSource::Told,
+        ),
+    ] {
+        memory
+            .add_fact(NewFact {
+                source,
+                ..fact(text, thing(about), Vec::new())
+            })
+            .await
+            .expect("added");
+    }
+    let map = memory.whole_map().expect("mapped");
+    let id = |name: &str| {
+        map.entities
+            .iter()
+            .find(|entity| entity.name == name)
+            .map(|entity| entity.id.clone())
+            .expect(name)
+    };
+    memory
+        .tidy_entities(
+            1,
+            Vec::new(),
+            joined(vec![(id("노트북"), vec![id("laptop.local")])]),
+        )
+        .await
+        .expect("joined");
+
+    let about = async |names: &[&str], most| -> Vec<String> {
+        memory
+            .facts_about(names.iter().map(|name| (*name).to_owned()).collect(), most)
+            .await
+            .expect("read")
+            .into_iter()
+            .map(|fact| fact.text)
+            .collect()
+    };
+    let both = ["회사 일은 노트북에서 한다", "노트북은 은색이다"];
+    assert_eq!(about(&["laptop.local"], 10).await, both);
+    assert_eq!(about(&["노트북", "laptop.local"], 10).await, both);
+    assert_eq!(about(&["노트북"], 1).await, both[..1]);
+    assert!(about(&["노트"], 10).await.is_empty());
+}
+
+#[tokio::test]
 async fn splitting_an_alias_brings_back_the_entity_and_keeps_the_two_apart() {
     let (memory, mother, mom) = mother_twice().await;
     memory

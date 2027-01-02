@@ -112,7 +112,7 @@ What to record
 - Only what the owner stated or plainly confirmed. Asking whether something is so does not state it, and a list the owner asks about may not be all there is.
 - Never record what only dotori, a result or a web page said, even when the owner did not object.
 - Skip greetings, small talk, and moods and states that pass within days.
-- Skip what a known fact already says.
+- Skip what a known fact already says, unless the owner's words also contradict another known fact. Then give it with `known` and `replaces`.
 
 How to write
 - One fact per item, as one short sentence. ",
@@ -130,6 +130,7 @@ How to write
 - `evidence`: the ids of the owner's other messages that state the fact too. Give a fact once, in the entry of the message that states it most fully.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said that date. Leave it out otherwise.
 - `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. The new fact takes the place of the whole known one, so write it in full, with all of the known fact that still holds, such as the place when only the day moved. Replace only a fact the owner's words contradict, and always when they do, also when it is about work: memory would go on saying the old date or place.
+- `known`: only with `replaces`, the id of the known fact that already says the new fact, as when dotori noted down the owner's correction itself but the wrong fact is still there. That fact then takes the place of the one in `replaces`.
 - `entities`: the people, organizations, places and things the facts name that are not in <known_entities>, each with an id such as n1, a kind and the name the owner uses. The owner's workplace, school or team is an organization even when the owner only says the company. When a known entity is the same one, even under another name, use its id instead.
 - `about`: the ids of the entities the fact is about, as the conversation means it, such as the trip a card is for. `mentions`: the ids of others it names.
 - When nothing is worth keeping, give every message an empty list."
@@ -825,6 +826,10 @@ fn facts_schema() -> Value {
                     "type": "string",
                     "description": "The id of the known fact this one changes, such as f1."
                 },
+                "known": {
+                    "type": "string",
+                    "description": "With `replaces`, the id of the known fact that already says this one, such as f2."
+                },
                 "about": ids,
                 "mentions": ids
             },
@@ -894,6 +899,8 @@ struct Item {
     valid_from: Option<String>,
     #[serde(default)]
     replaces: Option<String>,
+    #[serde(default)]
+    known: Option<String>,
     #[serde(default)]
     about: Vec<Value>,
     #[serde(default)]
@@ -1103,9 +1110,16 @@ fn fact(
     }
     let earliest = evidence.iter().map(|(_, at_ms)| *at_ms).min()?;
     let replaces = replaced(&item, shown.known).map(|fact| fact.id.clone());
+    let known = replaces
+        .as_ref()
+        .and(item.known.as_deref())
+        .and_then(|known| shown.known.get(numbered(known, 'f')?))
+        .map(|fact| fact.id.clone())
+        .filter(|known| Some(known) != replaces.as_ref());
     let about = named.all(&item.about, &[]);
     let mentions = named.all(&item.mentions, &about);
     Some(Extracted {
+        known,
         replaces,
         fact: NewFact {
             text,

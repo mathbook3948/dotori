@@ -1,4 +1,6 @@
 use super::*;
+use dotori_memory::FactSource;
+use dotori_memory::MemoryConfig;
 
 struct Nothing;
 
@@ -48,9 +50,18 @@ fn alone_a_job_runs_here_on_an_own_id_or_on_none_and_nowhere_otherwise() {
 
 #[tokio::test]
 async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids() {
+    let folder = dotori_testing::folder("fleet");
     let fleet = Arc::new(Fleet::default());
     let listing = Listing {
         fleet: Arc::clone(&fleet),
+        memory: Memory::new(MemoryConfig {
+            record: folder.join("record"),
+            graph: folder.join("graph.rhizodb"),
+            dictionaries: folder.join("dictionaries"),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        }),
         rest: Arc::new(Nothing),
     };
 
@@ -79,6 +90,33 @@ async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids(
     assert_eq!(
         listing.run(call("read_file")).await.expect("ran"),
         ToolOutput::from("ran read_file")
+    );
+}
+
+#[test]
+fn what_memory_says_about_the_pcs_comes_after_the_list() {
+    let listing = json!([
+        {"id": "a", "pc": "HOME-PC"},
+        {"id": "b", "pc": "WORK-PC"},
+        {"id": "c", "pc": "HOME-PC"},
+        {"id": "d", "pc": null}
+    ]);
+    let fact = FoundFact {
+        id: String::from("1"),
+        text: String::from("개인 일은\nHOME-PC에서 한다"),
+        valid_from_ms: 0,
+        valid_to_ms: None,
+        source: FactSource::Told,
+        created_ms: 0,
+        about: Vec::new(),
+        evidence: Vec::new(),
+    };
+
+    assert_eq!(pcs_in(&listing), ["HOME-PC", "WORK-PC"]);
+    assert_eq!(with_facts(&listing, &[]), listing.to_string());
+    assert_eq!(
+        with_facts(&listing, &[fact]),
+        format!("{listing}\n\nWhat memory says about these PCs:\n- 개인 일은 HOME-PC에서 한다")
     );
 }
 

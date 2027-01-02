@@ -236,7 +236,9 @@ impl Memory {
         let erased = graph::erase_facts(&mut tx, &erasing)?;
         tx.commit().map_err(fail)?;
         self.keep_owed(&waiting)?;
-        if erased {
+        let any = !erased.is_empty();
+        self.tell_erased(erased);
+        if any {
             self.compacted(state)?;
         }
         Ok(())
