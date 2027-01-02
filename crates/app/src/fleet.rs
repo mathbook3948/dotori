@@ -482,6 +482,10 @@ impl Toolbox for Listing {
         self.rest.waits_for_owner(call)
     }
 
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        self.rest.only_reads(call)
+    }
+
     fn holds_words(&self, call: &ToolCall) -> bool {
         self.rest.holds_words(call)
     }

@@ -115,10 +115,10 @@ impl Content {
     }
 
     /// The paths of its files that windows show when it went over `channel`: only what passes
-    /// between topics has files here for the owner to open.
+    /// between topics, and what dotori brings up by itself, has files here for the owner to open.
     pub fn traffic_files(&self, channel: &ChannelId) -> Vec<String> {
         match channel.as_str() {
-            TOPIC => self.paths(),
+            TOPIC | CHECK_IN => self.paths(),
             _ => Vec::new(),
         }
     }
@@ -347,6 +347,8 @@ pub const TOPIC: &str = "topic";
 pub const ANSWERED: &str = "reply:";
 /// The internal channel a routine's task comes in on when it runs.
 pub const ROUTINE: &str = "routine";
+/// The internal channel dotori's own look for something to bring up comes in on.
+pub const CHECK_IN: &str = "check-in";
 
 /// Whose words a message holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,6 +358,8 @@ pub enum Role {
     Dotori,
     /// A routine the owner set up, on its own schedule.
     Routine,
+    /// dotori's own timer, which has it look for something to bring up.
+    CheckIn,
     /// Someone else, only in records from before dotori heard the owner alone.
     Other,
 }
@@ -367,6 +371,7 @@ impl Role {
         match channel.as_str() {
             TOPIC => Self::Dotori,
             ROUTINE => Self::Routine,
+            CHECK_IN => Self::CheckIn,
             _ => Self::Owner,
         }
     }
@@ -377,6 +382,7 @@ impl Role {
             Self::Owner => "owner",
             Self::Dotori => "you",
             Self::Routine => "routine",
+            Self::CheckIn => "check-in",
             Self::Other => "other",
         }
     }

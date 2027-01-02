@@ -28,6 +28,7 @@ use super::rows::text;
 use super::set;
 
 const ZONE: &str = "zone";
+const CHECKS_IN: &str = "checks-in";
 const BROWSER: &str = "browser";
 const COMMANDS: &str = "commands";
 const PATH_LONGEST: u32 = 4096;
@@ -38,7 +39,8 @@ impl Pages {
         let said = &words().settings;
         let mut rows = look_rows(settings);
         rows.push(language_row(self.path()));
-        let zone = Routines::of(&self.home).zone_name().ok().flatten();
+        let routines = Routines::of(&self.home);
+        let zone = routines.zone_name().ok().flatten();
         rows.push(SettingsRow {
             under: Some(said.zone_about.to_owned()),
             ..row(
@@ -59,6 +61,13 @@ impl Pages {
                 },
             )
         });
+        rows.push(row(
+            CHECKS_IN,
+            said.checks_in,
+            SettingsValue::Switch {
+                on: routines.checks_in().unwrap_or(true),
+            },
+        ));
         let shown = |path: &Path| path.display().to_string();
         let browser = settings
             .browser
@@ -91,6 +100,7 @@ impl Pages {
             ZONE => {
                 Routines::of(&self.home).set_zone((!value.is_empty()).then_some(value), now_ms())
             }
+            CHECKS_IN => Routines::of(&self.home).set_checks_in(value == ON, now_ms()),
             BROWSER => {
                 let typed = PathBuf::from(browser_file(value));
                 let none = typed.as_os_str().is_empty();

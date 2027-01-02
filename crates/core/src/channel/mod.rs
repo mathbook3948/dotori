@@ -83,6 +83,15 @@ pub struct Traffic {
 pub trait Inbox: Send + Sync {
     /// Waits while the queue is full, which throttles a flooding channel.
     fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>>;
+
+    /// Asks the assistant to look for something to bring up, which `incoming` tells it in dotori's
+    /// own words. Nothing of it is kept or shown unless the assistant says or does something. Says
+    /// whether it looked: it does not while anything else is under way, and gives the look up when
+    /// the owner speaks first.
+    fn check_in(&self, incoming: Incoming) -> BoxFuture<'_, Result<bool, InboxClosedError>> {
+        let _ = incoming;
+        Box::pin(async { Err(InboxClosedError) })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

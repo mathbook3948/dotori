@@ -79,9 +79,9 @@ pub(crate) const ABOUT_DESCRIPTION: &str = "What the routine does, on one short 
 const DESCRIPTION_NEEDED: &str = "`description` is required: one short line, in the owner's \
     language, that tells the owner what the routine does, which the routines page shows under its \
     name";
-const LOOK_EVERY: Duration = Duration::from_secs(20);
-const LATE_MS: i64 = 30 * 60 * 1000;
-const LAST_CALL_MS: i64 = 60 * 1000;
+pub(crate) const LOOK_EVERY: Duration = Duration::from_secs(20);
+pub(crate) const LATE_MS: i64 = 30 * 60 * 1000;
+pub(crate) const LAST_CALL_MS: i64 = 60 * 1000;
 const TOLD_LATE_MS: i64 = 5 * 60 * 1000;
 const WATCH_DAYS: i32 = 14;
 const EXTENSION: &str = "js";
@@ -194,6 +194,12 @@ pub(crate) struct RoutinesCopy {
     pub(crate) files: Vec<FileCopy>,
     pub(crate) runs: Vec<(String, Run)>,
     pub(crate) zone: Option<String>,
+    /// Whether dotori looks for something to bring up by itself. An older dotori does not say.
+    #[serde(default)]
+    pub(crate) checks_in: Option<bool>,
+    /// When it last did, in Unix milliseconds.
+    #[serde(default)]
+    pub(crate) checked_in_ms: i64,
 }
 
 /// A routine the model asked for, checked and ready to save once its check, if any, ran.

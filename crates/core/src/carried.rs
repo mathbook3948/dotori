@@ -30,6 +30,17 @@ impl Room {
     /// The room of [`DEFAULT_CONTEXT_WINDOW`] with a reply of [`DEFAULT_REPLY_TOKENS`].
     pub const DEFAULT: Room = Room::for_window(DEFAULT_CONTEXT_WINDOW, DEFAULT_REPLY_TOKENS);
 
+    /// The room of a turn nobody asked for, which needs no more than what was said lately and is
+    /// paid for in full, since the provider's cache has run out by then.
+    pub(crate) const UNASKED: Room = Room { kept: 20_000 };
+
+    /// This room, or `other` when that is smaller.
+    pub(crate) fn at_most(self, other: Room) -> Room {
+        Room {
+            kept: self.kept.min(other.kept),
+        }
+    }
+
     /// The room a model's context window leaves after its reply and the reserve. In a small window
     /// the reply and the reserve take at most a quarter each, and the floor at most a quarter, so
     /// every window leaves room the model can take.
@@ -109,6 +120,59 @@ pub fn carried(conversation: &[Entry], room: Room) -> Carried<'_> {
         start,
         left_out: start > base,
     }
+}
+
+/// `conversation` for a turn nobody asked for, which began at `since`: what was said lately before
+/// it, at most what `room` carries, with the latest summary in front. Of what tools gave before
+/// it only the start stays, so the room goes to what was said.
+pub(crate) fn lately(conversation: &[Entry], since: usize, room: Room) -> Vec<Entry> {
+    let since = since.min(conversation.len());
+    let (before, turn) = conversation.split_at(since);
+    let entries: Vec<Entry> = before
+        .iter()
+        .map(shortened)
+        .chain(turn.iter().cloned())
+        .collect();
+    let start = carried(&entries, room).start;
+    let summary = latest_summary(&entries)
+        .filter(|latest| latest.index < start)
+        .map(|latest| entries[latest.index].clone());
+    let moved = usize::from(summary.is_some());
+    summary
+        .into_iter()
+        .chain(entries.into_iter().skip(start).map(|mut entry| {
+            if let Entry::Acted { answered, .. } = &mut entry {
+                *answered = answered.saturating_sub(start) + moved;
+            }
+            entry
+        }))
+        .collect()
+}
+
+const SHORTENED: usize = 300;
+
+fn shortened(entry: &Entry) -> Entry {
+    let cut = |text: &mut String| {
+        if let Some((end, _)) = text.char_indices().nth(SHORTENED) {
+            text.truncate(end);
+            text.push('…');
+        }
+    };
+    let mut entry = entry.clone();
+    match &mut entry {
+        Entry::ToolReturned {
+            result: Ok(output), ..
+        } => {
+            cut(&mut output.text);
+            output.attachments.clear();
+        }
+        Entry::ToolReturned {
+            result: Err(error), ..
+        } => cut(&mut error.detail),
+        Entry::Acted { trace, .. } => *trace = None,
+        _ => {}
+    }
+    entry
 }
 
 struct Latest<'a> {

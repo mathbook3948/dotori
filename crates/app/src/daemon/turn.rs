@@ -17,6 +17,8 @@ use dotori_mcp::routine::Web;
 use dotori_memory::Memory;
 
 use crate::channel_slots::ChannelSlots;
+use crate::check_in::CheckInChannel;
+use crate::check_in::Talk;
 use crate::check_tools::CheckToolbox;
 use crate::confirm::Asking;
 use crate::confirm::DecisionChannel;
@@ -68,6 +70,7 @@ pub(super) struct Turn {
     pub(super) decision: Arc<DecisionChannel>,
     pub(super) topic_channel: Arc<TopicChannel>,
     pub(super) records: Arc<dyn RecordStore>,
+    pub(super) talk: Arc<Talk>,
     pub(super) desktops: Arc<Desktops>,
     pub(super) model: Arc<dyn Model>,
     pub(super) fleet: Arc<Fleet>,
@@ -112,6 +115,18 @@ impl Turn {
                 .with_topics(Arc::clone(&self.topics))
                 .with_model(Arc::clone(&self.model)),
             ) as Arc<dyn Channel>,
+            false,
+        ));
+        channels.push((
+            Arc::new(CheckInChannel::new(
+                Arc::clone(&self.routines),
+                Arc::clone(&self.talk),
+                Arc::clone(&self.topics),
+                Arc::new(OtherPcs {
+                    linked: self.linked.clone(),
+                    routines: Arc::clone(&self.routines),
+                }),
+            )) as Arc<dyn Channel>,
             false,
         ));
         channels.push((Arc::clone(&self.decision) as Arc<dyn Channel>, false));

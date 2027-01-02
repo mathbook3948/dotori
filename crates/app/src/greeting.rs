@@ -15,6 +15,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::message::Audience;
+use dotori_core::message::CHECK_IN;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
@@ -98,8 +99,9 @@ impl Channel for Greeting {
     }
 }
 
-/// How windows are shown `event`: the greeting as dotori's reply, the note not at all, and
-/// everything else as it is. The daemon shapes every window line with it.
+/// How windows are shown `event`: what dotori says to a note of its own, the greeting's or a
+/// check-in's, as its reply, the note not at all, and everything else as it is. The daemon shapes
+/// every window line with it.
 pub(crate) fn shown(event: ToWindow) -> Option<ToWindow> {
     match event {
         ToWindow::Traffic {
@@ -107,13 +109,17 @@ pub(crate) fn shown(event: ToWindow) -> Option<ToWindow> {
             who,
             text,
             at,
+            files,
+            before_card,
             ..
-        } if channel == GREETING => (who == "dotori").then_some(ToWindow::Reply {
-            text,
-            files: Vec::new(),
-            at,
-            before_card: false,
-        }),
+        } if channel == GREETING || channel == CHECK_IN => {
+            (who == "dotori").then_some(ToWindow::Reply {
+                text,
+                files,
+                at,
+                before_card,
+            })
+        }
         event => Some(event),
     }
 }

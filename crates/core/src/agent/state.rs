@@ -43,6 +43,10 @@ pub(crate) struct TopicState {
     pub(crate) sub_sessions: HashMap<SubSessionId, SubSessionSpec>,
     /// The calls whose end is waited for, as they left something running.
     pub(crate) awaited: HashSet<ToolCallId>,
+    /// dotori's own look for something to bring up, while it is the turn under way.
+    pub(crate) check_in: Option<CheckIn>,
+    /// The calls of such a look that go on while the owner is answered.
+    pub(crate) running_beside: HashMap<ToolRunId, ToolCallId>,
     /// How many entries of `conversation` have already been handed to the record store.
     pub(crate) flushed: usize,
 }
@@ -56,18 +60,55 @@ impl Default for TopicState {
             threads: Threads::default(),
             sub_sessions: HashMap::new(),
             awaited: HashSet::new(),
+            check_in: None,
+            running_beside: HashMap::new(),
             flushed: 0,
         }
     }
 }
 
 impl TopicState {
+    /// Whether a turn is under way that the owner is to know of.
     pub(crate) fn working(&self) -> bool {
         matches!(
             self.phase,
             Phase::Thinking { .. } | Phase::Replied { .. } | Phase::UsingTools { .. }
-        )
+        ) && !self.looking()
     }
+
+    /// Where the turn began that dotori's own timer did, while it is under way.
+    pub(crate) fn unasked_since(&self) -> Option<usize> {
+        self.check_in.map(|check_in| match check_in {
+            CheckIn::Looking { start, .. } | CheckIn::Acting { start } => start,
+        })
+    }
+
+    pub(crate) fn looking(&self) -> bool {
+        matches!(self.check_in, Some(CheckIn::Looking { .. }))
+    }
+
+    /// Up to where `conversation` is for the record to keep. A look that has done nothing yet may
+    /// leave nothing behind.
+    pub(crate) fn lasting(&self) -> usize {
+        match self.check_in {
+            Some(CheckIn::Looking { start, .. }) => start,
+            _ => self.conversation.len(),
+        }
+    }
+}
+
+/// A turn that dotori's own timer began, not the owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CheckIn {
+    /// It only read so far. What it heard and read starts at `start` of the conversation and goes
+    /// away again when nothing comes of it, and so do the threads after the first `threads`.
+    Looking {
+        start: usize,
+        threads: usize,
+        ack: u64,
+    },
+    /// It said or did something, so it is kept like any other turn. It began at `start`.
+    Acting { start: usize },
 }
 
 /// Everything the agent knows. Owned by the single consumer of the queue, so it needs no lock.

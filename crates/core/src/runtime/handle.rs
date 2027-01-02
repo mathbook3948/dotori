@@ -34,6 +34,24 @@ use crate::tool::ToolOutput;
 
 static NEXT_ACK: AtomicU64 = AtomicU64::new(0);
 
+/// Sends the agent the event that `event` makes of an ack, and waits for its answer. `None` once
+/// the agent is gone.
+pub(crate) async fn ask<T>(
+    tx: &mpsc::Sender<Event>,
+    acks: &Acks,
+    waiting: impl FnOnce(oneshot::Sender<T>) -> Waiting,
+    event: impl FnOnce(u64) -> Event,
+) -> Option<T> {
+    let (answer, answered) = oneshot::channel();
+    let ack = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
+    locked(acks).insert(ack, waiting(answer));
+    if tx.send(event(ack)).await.is_err() {
+        locked(acks).remove(&ack);
+        return None;
+    }
+    answered.await.ok()
+}
+
 /// What the app holds while the assistant runs.
 #[derive(Debug)]
 pub struct Agent {
@@ -296,14 +314,7 @@ impl Returns {
         waiting: impl FnOnce(oneshot::Sender<T>) -> Waiting,
         event: impl FnOnce(u64) -> Event,
     ) -> Option<T> {
-        let (answer, answered) = oneshot::channel();
-        let ack = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
-        locked(&self.acks).insert(ack, waiting(answer));
-        if self.tx.send(event(ack)).await.is_err() {
-            locked(&self.acks).remove(&ack);
-            return None;
-        }
-        answered.await.ok()
+        ask(&self.tx, &self.acks, waiting, event).await
     }
 }
 
