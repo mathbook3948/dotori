@@ -1,5 +1,6 @@
 use crate::agent::effect::Effect;
 use crate::agent::state::AgentState;
+use crate::agent::unsent::shown_though_unsent;
 use crate::channel::ChannelError;
 use crate::channel::Traffic;
 use crate::conversation::Entry;
@@ -35,37 +36,39 @@ pub(super) fn on_delivery_done(
     } = delivered;
     let app = state.wiring.app.clone();
     let ts = state.topic_mut(&topic);
-    match result {
-        Ok(()) => match ts.threads.resolve(thread) {
-            Some(address)
-                if address.channel != app
-                    && (!text.is_empty() || address.channel.as_str() == TOPIC) =>
-            {
-                vec![Effect::Show(Traffic {
-                    topic,
-                    address: Address {
-                        channel: address.channel.clone(),
-                        place,
-                    },
-                    who: String::from("dotori"),
-                    text,
-                    files,
-                    before_card,
-                })]
-            }
-            _ => Vec::new(),
-        },
-        Err(error) => {
-            let effects = give_up_looking(state);
-            let ts = state.topic_mut(&topic);
-            ts.conversation.push(Entry::DeliveryFailed {
-                thread,
-                text,
-                detail: error.detail,
-            });
-            effects
-        }
+    let address = ts.threads.resolve(thread).cloned();
+    let shown = address.filter(|address| {
+        address.channel != app
+            && (!text.is_empty() || address.channel.as_str() == TOPIC)
+            && result
+                .as_ref()
+                .err()
+                .is_none_or(|error| shown_though_unsent(address, &error.detail))
+    });
+    let mut effects = Vec::new();
+    if let Err(error) = result {
+        effects = give_up_looking(state);
+        let ts = state.topic_mut(&topic);
+        ts.conversation.push(Entry::DeliveryFailed {
+            thread,
+            text: text.clone(),
+            detail: error.detail,
+        });
     }
+    effects.extend(shown.map(|address| {
+        Effect::Show(Traffic {
+            topic,
+            address: Address {
+                channel: address.channel,
+                place,
+            },
+            who: String::from("dotori"),
+            text,
+            files,
+            before_card,
+        })
+    }));
+    effects
 }
 
 pub(super) fn on_channel_ended(

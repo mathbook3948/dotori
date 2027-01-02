@@ -14,6 +14,7 @@ use crate::agent::state::CheckIn;
 use crate::agent::state::Phase;
 use crate::agent::state::Summarizing;
 use crate::agent::state::TopicState;
+use crate::agent::unsent::HELD_FOR_THE_OWNER;
 use crate::conversation::Entry;
 use crate::id::ChannelId;
 use crate::message::Address;
@@ -29,9 +30,6 @@ use crate::tool::ToolOutput;
 use super::call_model;
 use super::on_returned_late;
 use super::settle;
-
-const HELD_FOR_THE_OWNER: &str = "held back until the calls beside it were done, and the owner \
-                                  wrote first";
 
 pub(super) fn on_check_in(
     state: &mut AgentState,

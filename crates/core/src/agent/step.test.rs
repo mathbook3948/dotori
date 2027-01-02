@@ -13,6 +13,7 @@ use crate::agent::Left;
 use crate::agent::MOVED;
 use crate::agent::heard_once;
 use crate::agent::state::MessageKey;
+use crate::agent::unsent::shown_though_unsent;
 use crate::carried::Room;
 use crate::channel::ChannelError;
 use crate::id::ExternalMessageId;
@@ -33,6 +34,7 @@ use crate::tool::Toolbox;
 
 struct Harness {
     state: AgentState,
+    topic: Option<String>,
     effects: Vec<Effect>,
     sent: u32,
 }
@@ -51,6 +53,7 @@ impl Harness {
                 },
                 capacity,
             ),
+            topic: None,
             effects: Vec::new(),
             sent: 0,
         }
@@ -61,6 +64,7 @@ impl Harness {
         let capacity = NonZeroUsize::new(16).expect("non-zero");
         let marked = marked.into_iter().map(|(e, m)| (None, e, m)).collect();
         Self {
+            topic: None,
             state: AgentState::resume(
                 fresh.state.wiring.clone(),
                 capacity,
@@ -145,7 +149,12 @@ impl Harness {
     }
 
     fn gather(&self) -> Option<GatherId> {
-        match &self.state.topic(&None).expect("default").phase {
+        match &self
+            .state
+            .topic(&self.topic)
+            .expect("the conversation")
+            .phase
+        {
             Phase::Thinking { gather, .. } => *gather,
             Phase::Replied { gather, .. } => Some(*gather),
             _ => None,
@@ -304,14 +313,24 @@ impl Harness {
     }
 
     fn call_in_flight(&self) -> CallId {
-        match self.state.topic(&None).expect("default").phase {
+        match self
+            .state
+            .topic(&self.topic)
+            .expect("the conversation")
+            .phase
+        {
             Phase::Thinking { call, .. } => call,
             _ => panic!("no model call in flight"),
         }
     }
 
     fn running_tool(&self) -> ToolRunId {
-        match &self.state.topic(&None).expect("default").phase {
+        match &self
+            .state
+            .topic(&self.topic)
+            .expect("the conversation")
+            .phase
+        {
             Phase::UsingTools { waiting, .. } | Phase::Stopping { waiting } => {
                 *waiting.keys().next().expect("a running tool")
             }
@@ -321,8 +340,8 @@ impl Harness {
 
     fn thread_of(&self, text: &str) -> ThreadRef {
         self.state
-            .topic(&None)
-            .expect("default")
+            .topic(&self.topic)
+            .expect("the conversation")
             .conversation
             .iter()
             .find_map(|entry| match entry {
@@ -2106,6 +2125,39 @@ fn app_window_shows_traffic_of_other_channels() {
 }
 
 #[test]
+fn an_answer_a_room_never_got_shows_on_the_app_and_one_that_moved_does_not() {
+    for (detail, shown) in [("offline", vec!["sure"]), (MOVED, vec![])] {
+        let mut h = Harness::new();
+        h.owner_says_on_slack("general", "lunch at noon?");
+        let general = h.thread_of("lunch at noon?");
+        h.model_answers(vec![say(general, "sure")]);
+
+        h.feed(Event::DeliveryDone {
+            topic: None,
+            thread: general,
+            place: Place::new("general"),
+            text: String::from("sure"),
+            files: Vec::new(),
+            before_card: false,
+            result: Err(ChannelError {
+                detail: String::from(detail),
+            }),
+        });
+
+        let texts: Vec<String> = h
+            .shown()
+            .into_iter()
+            .map(|line| line.text.clone())
+            .collect();
+        assert_eq!(texts, shown, "{detail}");
+        assert_eq!(
+            not_delivered(&h.state.topic(&None).expect("default").conversation),
+            ["sure"]
+        );
+    }
+}
+
+#[test]
 fn reply_to_an_unknown_thread_is_refused() {
     let mut h = Harness::new();
     h.owner_says("hello");
@@ -2997,6 +3049,57 @@ fn a_remark_beside_an_end_is_asked_about_when_the_words_before_it_did_not_arrive
 }
 
 #[test]
+fn a_remark_beside_an_end_after_a_channel_told_its_progress_ends_the_turn_unasked() {
+    let trips = Some(String::from("trips"));
+    for works_between in [false, true] {
+        let mut h = Harness::new();
+        h.topic = trips.clone();
+        let incoming = Incoming {
+            topic: trips.clone(),
+            ..h.incoming("req:default:1", "topic", "compare three rooms")
+        };
+        h.feed(Event::Received {
+            channel: ChannelId::parse(TOPIC).expect("valid"),
+            incoming,
+            at: SystemTime::UNIX_EPOCH,
+            host: None,
+        });
+        h.gather_fires();
+        let thread = h.thread_of("compare three rooms");
+        h.model_says_there_is_more(vec![say(thread, "I read two pages so far.")]);
+        if works_between {
+            h.model_answers(vec![use_tool("t1"), say(thread, "Checking the third.")]);
+            h.tool_returns(Ok(String::from("done")));
+            h.model_says_there_is_more(vec![say(thread, "Three pages are read.")]);
+        }
+        h.effects.clear();
+
+        h.model_ends_beside("(progress shared, nothing to add)");
+
+        assert!(h.model_calls().is_empty());
+        assert!(!h.state.topic(&trips).expect("the channel").working());
+    }
+}
+
+#[test]
+fn a_promise_about_a_job_that_runs_does_not_call_the_model_again() {
+    let mut h = Harness::new();
+    h.owner_says("book a table");
+    let thread = h.thread_of("book a table");
+    h.model_answers(vec![Action::Delegate(SubSessionSpec {
+        title: String::from("booking"),
+        brief: String::from("book a table"),
+        ..SubSessionSpec::default()
+    })]);
+    h.owner_says("is it booked");
+
+    h.model_answers(vec![say(thread, "Not yet. You will hear when it is.")]);
+
+    assert!(h.model_calls().is_empty());
+    assert!(!h.state.topic(&None).expect("default").working());
+}
+
+#[test]
 fn an_answer_written_beside_an_end_is_asked_about_when_the_owner_heard_nothing() {
     let mut h = Harness::new();
     h.owner_says("when does the lake close");
@@ -3737,7 +3840,7 @@ fn asked_and_answered() -> (Harness, ThreadRef, ThreadRef) {
 fn retold(h: &Harness) -> usize {
     why_not_delivered(&h.state.topic(&None).expect("default").conversation)
         .iter()
-        .filter(|why| **why == retold::RETOLD)
+        .filter(|why| **why == RETOLD)
         .count()
 }
 
@@ -4309,4 +4412,27 @@ fn a_look_reads_what_was_said_lately_and_only_the_start_of_what_tools_gave() {
     h.long_talk(2);
     h.looks();
     assert!(h.the_model_call().len() < h.main().conversation.len());
+}
+
+#[test]
+fn words_a_look_held_back_when_the_owner_spoke_are_not_shown_as_an_answer() {
+    let mut h = Harness::new();
+    h.looks();
+    let thread = h.thread_of(LOOK);
+    h.look_answers(vec![
+        use_named("t1", "keep_fact"),
+        say(thread, "It is done."),
+    ]);
+
+    h.owner_types("what time is it");
+
+    let why = why_not_delivered(&h.main().conversation);
+    let [why] = why.as_slice() else {
+        panic!("{why:?}");
+    };
+    let address = Address {
+        channel: channel_id(CHECK_IN),
+        place: Place::new(CHECK_IN),
+    };
+    assert!(!shown_though_unsent(&address, why));
 }

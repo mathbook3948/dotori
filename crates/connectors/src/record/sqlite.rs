@@ -36,6 +36,7 @@ pub use past::Stretch;
 
 mod cards;
 mod copies;
+mod earlier;
 mod forgetting;
 mod past;
 

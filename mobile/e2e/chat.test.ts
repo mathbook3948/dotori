@@ -2116,6 +2116,15 @@ async function toTopic(page: Page, row: string) {
   await Bun.sleep(300);
 }
 
+async function addTopic(page: Page, name: string) {
+  await page.getByTestId("menu").click();
+  await page.getByTestId("topic-add").click();
+  await page.getByTestId("topic-add-input").fill(name);
+  await page.getByTestId("topic-add-submit").click();
+  await page.getByTestId("places-shut").waitFor({ state: "attached" });
+  await Bun.sleep(300);
+}
+
 function seenThrough(frames: readonly Frame[]) {
   return steps(
     frames.map(
@@ -2173,6 +2182,38 @@ test("a channel come back to is the one left, not drawn again", async () => {
   await say(page, "돌아왔어");
   expect(await inView(page, saying(page, "돌아왔어"))).toBe(true);
 }, 20_000);
+
+for (const [browser, prepared] of [
+  ["a browser that anchors a list", undefined],
+  ["Safari, which does not", unanchored],
+] as const) {
+  test(`a channel left while reading back comes back at that place, in ${browser}`, async () => {
+    if (web === null) {
+      throw new Error("the web build did not start");
+    }
+    const page = await web.open(
+      "/?channels=60&backlog=300",
+      { scheme: "light", scale: 1 },
+      prepared,
+    );
+    const talk = page.getByTestId("talk");
+    await talk.getByTestId("line").last().waitFor();
+    await saying(page, OLDEST_SHOWN).waitFor({ state: "attached" });
+    await thrownUp(page);
+    const read = await talk.getByTestId("line").elementHandles();
+    const middle = read[Math.floor(read.length / 2)];
+    await middle?.scrollIntoViewIfNeeded();
+    await page.getByTestId("to-latest").click({ trial: true });
+    const before = await middle?.boundingBox();
+    await toTopic(page, "topic-row-work");
+    expect(await page.getByTestId("to-latest").isEnabled()).toBe(false);
+    await toTopic(page, "topic-default");
+    expect((await middle?.boundingBox())?.y).toBe(before?.y ?? 0);
+    await page.getByTestId("to-latest").click();
+    const last = talk.getByTestId("line").last();
+    expect(await soon(() => inView(page, last))).toBe(true);
+  }, 20_000);
+}
 
 test("a phone that starts again shows what it kept until the PC's newer lines come", async () => {
   if (web === null) {
@@ -2286,8 +2327,10 @@ async function unanchored(page: Page): Promise<void> {
 async function thrownUp(page: Page) {
   const list = page.getByTestId("lines");
   while (
-    (await list.count()) !== 1 ||
-    (await list.evaluate((node) => node.scrollTop)) === 0
+    !(await list.evaluateAll(
+      ([shown, arriving]) =>
+        arriving === undefined && (shown?.scrollTop ?? 0) !== 0,
+    ))
   ) {
     await Bun.sleep(20);
   }
@@ -2341,11 +2384,10 @@ test("a quote leads back to a line that is not loaded yet, in Safari too", async
   const y = (bubble?.y ?? 0) + (bubble?.height ?? 0) / 2;
   await slide(page, { x: (bubble?.x ?? 0) + 40, y }, -FULL_PULL);
   await say(page, "answer");
-  await page.getByTestId("lines").evaluate((list) => {
-    list.scrollTop = 0;
-  });
-  await page.getByTestId("to-latest").click({ trial: true });
   await toTopic(page, "topic-row-work");
+  await toTopic(page, "topic-row-trip");
+  await addTopic(page, "여행");
+  await addTopic(page, "운동");
   await toTopic(page, "topic-default");
   expect(await quoted.count()).toBe(0);
   const answer = saying(page, "answer").filter({ visible: true });

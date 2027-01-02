@@ -40,6 +40,7 @@ const tab = oneTab(
   },
   (then) => {
     addEventListener("focus", then);
+    // react-doctor-disable-next-line react-doctor/rn-no-dimensions-get
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
         then();

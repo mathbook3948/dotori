@@ -16,6 +16,7 @@ use std::sync::RwLock;
 use std::time::Duration;
 
 use dotori_connectors::channel::discord::DISCORD;
+use dotori_connectors::channel::earlier::HeardBefore;
 use dotori_connectors::channel::slack::SLACK;
 use dotori_connectors::channel::telegram::TELEGRAM;
 use dotori_connectors::peer::lease::Keeper;
@@ -200,6 +201,8 @@ pub(crate) struct Followed {
     pub(crate) sub_sessions: Arc<HandedOff>,
     pub(crate) build_sub_sessions: BuildSubSessions,
     pub(crate) slots: Arc<ChannelSlots>,
+    /// What was heard on the chat channels before.
+    pub(crate) before: Arc<dyn HeardBefore>,
     pub(crate) relayed_at: Option<Looked>,
     pub(crate) reload: Option<Arc<dyn Fn(Settings) + Send + Sync>>,
     pub(crate) memory: Option<Arc<Memory>>,
@@ -429,7 +432,7 @@ fn fill<'a>(
         .map(|(kind, _)| *kind)
         .collect();
     if !changed.is_empty() {
-        let (chats, off) = settings.channels(vault::lookup(&followed.vault));
+        let (chats, off) = settings.channels(vault::lookup(&followed.vault), &followed.before);
         for problem in off {
             eprintln!("dotori: {problem}");
         }

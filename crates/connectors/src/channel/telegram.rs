@@ -2,6 +2,7 @@
 //! hears the owner's private messages to the bot and the owner's mentions of it in groups, and
 //! answers each in its chat. Nobody else is heard.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -36,11 +37,17 @@ use tokio::time;
 
 use super::ear::Ear;
 use crate::backoff::Backoff;
+use crate::channel::again::NotTaken;
+use crate::channel::again::again;
 use crate::channel::card;
 use crate::channel::card::OnlyOwner;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
+use crate::channel::earlier::Earlier;
+use crate::channel::earlier::HeardBefore;
+use crate::channel::earlier::Nothing;
+use crate::channel::earlier::said_late;
 use crate::channel::files;
 use crate::channel::files::Arrival;
 use crate::channel::files::Arrivals;
@@ -99,6 +106,8 @@ pub struct TelegramConfig {
     pub only_owner: OnlyOwner,
     pub api_base: String,
     pub pace: Pace,
+    /// What was heard here before, on any PC.
+    pub before: Arc<dyn HeardBefore>,
 }
 
 impl TelegramConfig {
@@ -109,6 +118,7 @@ impl TelegramConfig {
             only_owner,
             api_base: String::from(API_BASE),
             pace: Pace::default(),
+            before: Arc::new(Nothing),
         }
     }
 }
@@ -126,6 +136,7 @@ pub struct TelegramChannel {
     presses: Ear<Press>,
     refusals: Refusals,
     pace: Pace,
+    before: Arc<dyn HeardBefore>,
     link: watch::Sender<Link>,
 }
 
@@ -139,8 +150,20 @@ impl fmt::Debug for TelegramChannel {
 enum Failed {
     Blocked(Block, String),
     Passing(String, Option<Duration>),
+    /// No connection opened, so nothing was sent.
+    Unreached(String),
     Conflict(String),
     Refused(String),
+}
+
+impl NotTaken for Failed {
+    fn again(&self, next: Duration) -> Option<Duration> {
+        match self {
+            Self::Unreached(_) => Some(next),
+            Self::Passing(_, after) => *after,
+            _ => None,
+        }
+    }
 }
 
 impl TelegramChannel {
@@ -164,6 +187,7 @@ impl TelegramChannel {
             presses: Ear::default(),
             refusals: Refusals::default(),
             pace: config.pace,
+            before: config.before,
             link: watch::Sender::new(Link::Starting),
         })
     }
@@ -248,6 +272,10 @@ impl TelegramChannel {
     async fn call(&self, method: &str, body: Value, wait: Duration) -> Result<Value, Failed> {
         api(&self.client, &self.base, &self.token, method, body, wait).await
     }
+
+    async fn send(&self, method: &str, body: Value) -> Result<Value, Failed> {
+        again(|| self.call(method, body.clone(), TIMEOUT)).await
+    }
 }
 
 async fn api(
@@ -269,10 +297,13 @@ async fn api(
 async fn answer(method: &str, request: RequestBuilder) -> Result<Value, Failed> {
     {
         let response = request.send().await.map_err(|error| {
-            Failed::Passing(
-                format!("{method} unreachable: {}", error.without_url()),
-                None,
-            )
+            let unreached = error.is_connect();
+            let detail = format!("{method} unreachable: {}", error.without_url());
+            if unreached {
+                Failed::Unreached(detail)
+            } else {
+                Failed::Passing(detail, None)
+            }
         })?;
         let status = response.status();
         let text = response.text().await.map_err(|error| {
@@ -324,16 +355,13 @@ impl TelegramChannel {
             Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Webp)
         ) && file.size <= PHOTO_MOST;
         if photo {
-            match self
-                .upload("sendPhoto", "photo", chat, answering, &file)
-                .await
-            {
+            match again(|| self.upload("sendPhoto", "photo", chat, answering, &file)).await {
                 Ok(_) => return Ok(()),
                 Err(Failed::Refused(_)) => {}
                 Err(failed) => return Err(file.unsent(detail(failed))),
             }
         }
-        self.upload("sendDocument", "document", chat, answering, &file)
+        again(|| self.upload("sendDocument", "document", chat, answering, &file))
             .await
             .map(drop)
             .map_err(|failed| file.unsent(detail(failed)))
@@ -366,13 +394,30 @@ impl TelegramChannel {
         answer(method, request).await
     }
 
-    async fn listen(&self, inbox: Arc<dyn Inbox>) -> Result<(), ChannelError> {
-        let since = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
+    async fn waiting(&self) -> (i64, HashSet<String>) {
+        let seconds = |at: SystemTime| {
+            at.duration_since(UNIX_EPOCH).map_or(0, |since| {
                 i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
             })
-            .saturating_sub(LATE_SECONDS);
+        };
+        let earlier = self
+            .before
+            .earlier(&self.id)
+            .await
+            .unwrap_or_else(|problem| {
+                eprintln!("dotori: Telegram: the record could not be read: {problem}");
+                Earlier::default()
+            });
+        let since = if earlier.places.is_empty() {
+            seconds(SystemTime::now()).saturating_sub(LATE_SECONDS)
+        } else {
+            earlier.erased.map_or(0, |erased| seconds(erased) + 1)
+        };
+        (since, earlier.heard)
+    }
+
+    async fn listen(&self, inbox: Arc<dyn Inbox>) -> Result<(), ChannelError> {
+        let (since, heard) = self.waiting().await;
         let mut lost = Backoff::new(self.pace.first, self.pace.most);
         let mut turned = Backoff::new(self.pace.blocked_first, self.pace.blocked_most);
         let mut bot: Option<Bot> = None;
@@ -461,7 +506,9 @@ impl TelegramChannel {
                 if let Some(chat) = update.pointer("/message/chat") {
                     self.learn_title(chat);
                 }
-                let Some(arrived) = read(update, self.owner, bot, since) else {
+                let Some(arrived) =
+                    read(update, self.owner, bot, since).filter(|new| !heard.contains(&new.id))
+                else {
                     continue;
                 };
                 *self.owner_name.lock().expect("unpoisoned") = Some(arrived.name.clone());
@@ -482,6 +529,7 @@ impl TelegramChannel {
                         .into_iter()
                         .map(|sent| self.offered(sent))
                         .collect(),
+                    at: said_late(arrived.at),
                 };
                 if arrivals.push(arrival).is_err() {
                     return Ok(());
@@ -517,6 +565,7 @@ impl TelegramChannel {
         if let Err(
             Failed::Blocked(_, detail)
             | Failed::Passing(detail, _)
+            | Failed::Unreached(detail)
             | Failed::Conflict(detail)
             | Failed::Refused(detail),
         ) = self.call("answerCallbackQuery", answer, TIMEOUT).await
@@ -596,9 +645,7 @@ impl Channel for TelegramChannel {
                     body["reply_parameters"] =
                         json!({ "message_id": message, "allow_sending_without_reply": true });
                 }
-                self.call("sendRichMessage", body, TIMEOUT)
-                    .await
-                    .map_err(failed)?;
+                self.send("sendRichMessage", body).await.map_err(failed)?;
             }
             let mut unsent = Vec::new();
             for attachment in content.attachments() {
@@ -623,6 +670,7 @@ fn detail(failed: Failed) -> String {
     match failed {
         Failed::Blocked(_, detail)
         | Failed::Passing(detail, _)
+        | Failed::Unreached(detail)
         | Failed::Conflict(detail)
         | Failed::Refused(detail) => detail,
     }

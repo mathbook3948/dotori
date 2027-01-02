@@ -8,6 +8,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::SystemTime;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -88,6 +89,8 @@ pub(crate) struct Arrival {
     pub(crate) audience: Audience,
     pub(crate) text: String,
     pub(crate) files: Vec<Offered>,
+    /// When the owner said it, for a message heard late.
+    pub(crate) at: Option<SystemTime>,
 }
 
 /// Fetches the files of the messages a channel hears, one message at a time in the order heard,
@@ -116,7 +119,7 @@ impl Arrivals {
                     sender_name: arrival.sender_name,
                     content,
                     audience: arrival.audience,
-                    at: None,
+                    at: arrival.at,
                     pc: None,
                     topic: None,
                 };

@@ -14,6 +14,7 @@ export function matching(
   return sought === ""
     ? options
     : options.filter(({ id, label, also = "" }) =>
+        // react-doctor-disable-next-line react-doctor/js-set-map-lookups
         [id, label, also].some((text) => loose(text).includes(sought)),
       );
 }

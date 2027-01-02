@@ -9,6 +9,7 @@ mod shell;
 
 pub use crate::agent::Left;
 pub use crate::agent::MOVED;
+pub use crate::agent::shown_though_unsent;
 pub use config::AgentConfig;
 pub use config::ConfigError;
 pub(crate) use config::Wiring;

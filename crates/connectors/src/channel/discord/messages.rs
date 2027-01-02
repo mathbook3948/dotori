@@ -31,6 +31,15 @@ pub(crate) struct Bot {
     pub(crate) roles: HashSet<String>,
 }
 
+/// The id of `role` if Discord made it for the bot `bot`.
+pub(crate) fn role_of(role: &Value, bot: &str) -> Option<String> {
+    let for_bot = role.pointer("/tags/bot_id").and_then(Value::as_str) == Some(bot);
+    role.get("id")
+        .and_then(Value::as_str)
+        .filter(|_| for_bot)
+        .map(str::to_owned)
+}
+
 /// A button someone pressed on a message, with what Discord needs to answer the press.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Clicked {
