@@ -1812,8 +1812,9 @@ test("a finger scrolls the channels until it holds one, which then moves under i
   await finger(page, await on(), { y: -70 });
   expect(await soon(async () => (await scrolled()) > 0)).toBe(true);
   expect(await rowOrder(page)).toEqual(["work", "trip"]);
+  const held = await on();
   const before = await scrolled();
-  await finger(page, await on(), { y: 90 }, 500);
+  await finger(page, held, { y: 90 }, 500);
   await Bun.sleep(400);
   expect(await rowOrder(page)).toEqual(["trip", "work"]);
   expect(await scrolled()).toBe(before);
