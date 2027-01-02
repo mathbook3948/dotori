@@ -323,15 +323,10 @@ impl Hub {
             window: line.hello.window,
         };
         let hub = Arc::clone(&self);
-        let generation = line.hello.generation.clone().unwrap_or_default();
         let approved = tokio::task::spawn_blocking(move || {
             if from != Caller::OwnPage {
                 hub.config.keep.spend_invite();
             }
-            if let Err(error) = hub.config.keep.adopt(&generation) {
-                eprintln!("dotori: {error}");
-            }
-            hub.read_generation();
             hub.approve(peer)
         })
         .await;

@@ -67,8 +67,10 @@ pub(crate) enum FirstRun {
     Done,
 }
 
-const DONE: &str = "done";
-const JOINED: &str = "joined";
+/// The word kept once first run is done.
+pub(crate) const DONE: &str = "done";
+/// The word kept once this PC joined another.
+pub(crate) const JOINED: &str = "joined";
 
 /// What `store` keeps. A state that cannot be read or makes no sense starts over at the greeting.
 pub(crate) fn read(store: &PcStore) -> FirstRun {

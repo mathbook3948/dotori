@@ -48,7 +48,7 @@ impl Keep for PcStore {
     }
 
     fn adopt(&self, generation: &Generation) -> Result<(), String> {
-        self.raise_generation(generation)
+        self.take_generation(generation)
     }
 
     fn invite(&self) -> Option<Invite> {

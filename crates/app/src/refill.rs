@@ -148,25 +148,13 @@ fn shared(home: &Home, name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return false;
     };
-    [
-        home.record(),
-        home.graph(),
-        home.topics(),
-        home.usage(),
-        home.routines(),
-        home.routine_files(),
-        home.skills(),
-        home.skill_files(),
-        home.connectors(),
-        home.connector_files(),
-        home.settings(),
-    ]
-    .iter()
-    .filter_map(|path| path.file_name()?.to_str())
-    .any(|known| {
-        name.strip_prefix(known)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '.']))
-    })
+    home.shared_data()
+        .iter()
+        .filter_map(|path| path.file_name()?.to_str())
+        .any(|known| {
+            name.strip_prefix(known)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '.']))
+        })
 }
 
 fn keep_own_settings(home: &Home, aside: &Path) -> Result<(), String> {

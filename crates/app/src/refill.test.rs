@@ -205,14 +205,51 @@ fn only_the_last_data_set_aside_is_kept() {
 }
 
 #[test]
-fn a_pc_that_is_not_behind_any_more_starts_as_it_is() {
+fn a_generation_that_is_no_later_changes_nothing() {
     let home = pc_behind();
     PcStore::new(&home)
-        .raise_generation(&restored())
+        .begin_refill(&restored(), "done", 0)
+        .expect("kept");
+    PcStore::new(&home)
+        .keep_behind(&Behind {
+            generation: restored(),
+            window: true,
+        })
         .expect("kept");
     let before = names(&home.data());
 
     assert_eq!(settle(&home), Ok(false));
 
     assert_eq!(names(&home.data()), before);
+}
+
+#[test]
+fn only_a_new_pc_takes_the_generation_of_the_one_it_joins() {
+    let home = Home::closed(dotori_testing::folder("refill-new").join("home")).expect("a home");
+    let store = PcStore::new(&home);
+    store.take_generation(&restored()).expect("kept");
+    assert_eq!(store.held_generation(), Ok(restored()));
+
+    let used = PcStore::new(&pc_behind());
+    used.take_generation(&restored()).expect("read");
+    assert_eq!(used.held_generation(), Ok(Generation::default()));
+}
+
+#[test]
+fn everything_the_home_keeps_as_data_is_either_shared_or_this_pcs_own() {
+    const OWN: [&str; 3] = ["vault.sqlite3", "vault.key", "pc.key"];
+    let home = pc_behind();
+    let named: BTreeSet<&str> = include_str!("home.rs")
+        .split("self.data().join(\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert!(named.len() > OWN.len());
+    for name in named {
+        assert_ne!(
+            shared(&home, OsStr::new(name)),
+            OWN.contains(&name),
+            "{name}"
+        );
+    }
 }

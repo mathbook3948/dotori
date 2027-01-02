@@ -26,8 +26,9 @@ pub trait Keep: Send + Sync + std::fmt::Debug {
     /// The generation of the data this PC holds.
     fn generation(&self) -> Result<Generation, String>;
 
-    /// Counts the data this PC holds as `generation`, unless it is a later one already. A PC
-    /// does so when it joins another, as the two then put their data together.
+    /// Counts the data this PC holds as `generation`, as a PC that joins another with no data of
+    /// its own yet. A PC that has data, or counts it as a later one, leaves it as it is: it starts
+    /// over once it meets a PC of a later generation.
     fn adopt(&self, generation: &Generation) -> Result<(), String>;
 
     /// The invite this PC handed out, while there is one.

@@ -145,6 +145,24 @@ impl Home {
         self.data().join("topics.sqlite3")
     }
 
+    /// Everything in `data` that the PCs share, which a backup holds and a restore replaces. The
+    /// settings are in it, though a part of them belongs to this PC alone.
+    pub(crate) fn shared_data(&self) -> [PathBuf; 11] {
+        [
+            self.settings(),
+            self.record(),
+            self.graph(),
+            self.routines(),
+            self.usage(),
+            self.routine_files(),
+            self.skills(),
+            self.skill_files(),
+            self.connectors(),
+            self.connector_files(),
+            self.topics(),
+        ]
+    }
+
     /// What belongs to this PC alone and is never copied to the others: its name and key, the
     /// PCs it links with, and how its running processes reach and tell each other.
     pub(crate) fn pc(&self) -> PathBuf {

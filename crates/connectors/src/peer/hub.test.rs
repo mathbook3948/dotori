@@ -1324,39 +1324,64 @@ async fn a_dotori_from_before_generations_links_until_a_backup_is_restored() {
 }
 
 #[tokio::test]
-async fn two_pcs_that_join_count_their_data_as_the_later_of_their_generations() {
-    for (inviting, joining) in [(4, 1), (1, 4)] {
-        let (a, b) = (pc("a", true), pc("b", false));
-        a.config.keep.adopt(&restored(inviting)).expect("kept");
-        b.config.keep.adopt(&restored(joining)).expect("kept");
-        let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
-        let code = Code {
-            public_key: a.config.identity.public,
-            secret: a.config.keep.open_invite(now() + 600).expect("invite"),
-            addresses: Vec::new(),
-        };
-        let address = a_hub.listening().expect("listening").to_string();
-        join(
-            &b.config.identity,
-            &Hello {
-                generation: Some(restored(joining)),
-                ..hello(&b)
-            },
-            &code,
-            &[address],
-            b.config.keep.as_ref(),
-        )
-        .await
-        .expect("joined");
+async fn a_new_pc_that_joins_counts_its_data_as_the_pc_it_joined_does() {
+    let (a, b) = (pc("a", true), pc("b", false));
+    a.config.keep.adopt(&restored(4)).expect("kept");
+    let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    join_with_code(&a, &a_hub, &b).await;
 
-        assert_eq!(b.config.keep.generation(), Ok(restored(4)));
-        let (b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
-        until("the two link", || {
-            a_hub.linked().len() == 1 && b_hub.linked().len() == 1
-        })
-        .await;
-        assert_eq!(a.config.keep.generation(), Ok(restored(4)));
-    }
+    assert_eq!(b.config.keep.generation(), Ok(restored(4)));
+    let (b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
+    until("the two link", || {
+        a_hub.linked().len() == 1 && b_hub.linked().len() == 1
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_pc_that_takes_in_one_of_a_later_generation_keeps_its_own_and_is_behind() {
+    let (a, b) = (pc("a", true), pc("b", false));
+    a.config.keep.adopt(&restored(1)).expect("kept");
+    b.config.keep.adopt(&restored(4)).expect("kept");
+    let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    join_with_code(&a, &a_hub, &b).await;
+    let (_b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
+
+    let told = time::timeout(Duration::from_secs(10), a_hub.behind())
+        .await
+        .expect("told in time");
+
+    assert_eq!(told, restored(4));
+    assert_eq!(a.config.keep.generation(), Ok(restored(1)));
+}
+
+async fn join_with_code(inviting: &Pc, hub: &Hub, joining: &Pc) {
+    let code = Code {
+        public_key: inviting.config.identity.public,
+        secret: inviting
+            .config
+            .keep
+            .open_invite(now() + 600)
+            .expect("invite"),
+        addresses: Vec::new(),
+    };
+    let address = hub.listening().expect("listening").to_string();
+    join(
+        &joining.config.identity,
+        &hello(joining),
+        &code,
+        &[address],
+        joining.config.keep.as_ref(),
+    )
+    .await
+    .expect("joined");
+    until("the inviting PC approves it", || {
+        approved(
+            inviting.config.keep.as_ref(),
+            &joining.config.identity.public,
+        )
+    })
+    .await;
 }
 
 #[test]

@@ -9,6 +9,9 @@ use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::first_run::DONE;
+use crate::first_run::JOINED;
+
 use super::DEVICE;
 use super::FIRST_RUN;
 use super::PcStore;
@@ -68,13 +71,17 @@ impl PcStore {
         parsed(self.kept(GENERATION)?)
     }
 
-    /// Counts the data this PC holds as `generation`, unless it is a later one already.
-    pub(crate) fn raise_generation(&self, generation: &Generation) -> Result<(), String> {
+    /// Counts the data this PC holds as `generation` while it is new and holds none, unless it is
+    /// a later one already. A PC past its first run has data of its own, which would mix with the
+    /// others' under the same generation.
+    pub(crate) fn take_generation(&self, generation: &Generation) -> Result<(), String> {
         let text = written(generation)?;
         self.with(|connection| {
             immediate(connection, |connection| {
                 let ours = parsed(read(connection, GENERATION)?);
-                if ours.is_ok_and(|ours| ours < *generation) {
+                let new = !read(connection, FIRST_RUN)?
+                    .is_some_and(|first_run| first_run == DONE || first_run == JOINED);
+                if new && ours.is_ok_and(|ours| ours < *generation) {
                     write(connection, GENERATION, &text)?;
                 }
                 Ok(())
