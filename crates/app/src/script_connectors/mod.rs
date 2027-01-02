@@ -45,6 +45,12 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS connectors (\
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)";
 const UPGRADES: &[versioned::Upgrade<'static>] = &[];
 
+/// The latest format of the file of script connectors this dotori reads.
+#[cfg(feature = "window")]
+pub(crate) fn format() -> i64 {
+    versioned::format(UPGRADES)
+}
+
 /// Clamps script connector ask policy: `Ask::Never` is never allowed for script connectors.
 pub(crate) fn clamp_ask(ask: Ask) -> Ask {
     match ask {

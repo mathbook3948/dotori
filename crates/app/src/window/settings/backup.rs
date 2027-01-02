@@ -71,6 +71,10 @@ impl Backup {
         }
     }
 
+    pub(super) fn busy(&self) -> bool {
+        matches!(self.stage, Stage::Placing | Stage::Making)
+    }
+
     fn password(&self, cx: &Context<SettingsView>) -> Typed {
         let typed = self.password.read(cx).text();
         let again = self.again.read(cx).text();
@@ -101,20 +105,27 @@ enum Typed {
 impl SettingsView {
     pub(super) fn backup_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        let busy = matches!(self.backup.stage, Stage::Placing | Stage::Making);
+        let busy = self.backup.busy() || self.restore.busy();
         let note = match &self.backup.stage {
             Stage::Making => Some(SharedString::new_static(said.backup_making)),
             Stage::Made(path) => Some((said.backup_made)(&path.display().to_string()).into()),
-            Stage::Idle | Stage::Locking | Stage::Placing => None,
+            Stage::Idle | Stage::Locking | Stage::Placing => {
+                self.restore.note().map(SharedString::new_static)
+            }
         };
         let button = row_button(theme, "backup-export", said.backup_export, !busy)
             .in_tab_order(theme)
             .on_click(cx.listener(|view, _, window, cx| view.start_backup(window, cx)));
-        form::row_beside(theme, said.backup, button, note.map(form::about))
+        let buttons = div()
+            .flex()
+            .gap_2()
+            .children(self.restore_buttons(theme, !busy, cx))
+            .child(button);
+        form::row_beside(theme, said.backup, buttons, note.map(form::about))
     }
 
     fn start_backup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.backup.stage, Stage::Placing | Stage::Making) {
+        if self.backup.busy() || self.restore.busy() {
             return;
         }
         self.note = None;

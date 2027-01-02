@@ -179,10 +179,15 @@ impl Home {
         self.run().join("pc.lock")
     }
 
-    /// What this PC held before a backup was restored on another, until it is certain that the
+    /// What this PC held before a backup was restored here or on another PC, until it is certain that the
     /// owner does not miss it.
     pub(crate) fn put_aside(&self) -> PathBuf {
         self.root.join("put-aside")
+    }
+
+    /// A backup that was unpacked and checked, until it takes the place of this PC's data.
+    pub(crate) fn restoring(&self) -> PathBuf {
+        self.root.join("restoring")
     }
 
     /// The browser profile, which keeps the owner's logins.

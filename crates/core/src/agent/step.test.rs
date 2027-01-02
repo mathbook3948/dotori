@@ -63,12 +63,14 @@ impl Harness {
         let fresh = Self::new();
         let capacity = NonZeroUsize::new(16).expect("non-zero");
         let marked = marked.into_iter().map(|(e, m)| (None, e, m)).collect();
+        let (marked, settled) = heard_once(marked, 0, capacity);
         Self {
             topic: None,
             state: AgentState::resume(
                 fresh.state.wiring.clone(),
                 capacity,
-                heard_once(marked, capacity),
+                marked,
+                &settled,
                 Vec::new(),
                 None,
                 &Cards,

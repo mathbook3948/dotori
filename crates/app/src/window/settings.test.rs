@@ -6573,6 +6573,62 @@ fn the_backup_row_says_where_the_backup_is_and_a_failure_shows(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn a_locked_backup_is_restored_only_with_its_password(cx: &mut TestAppContext) {
+    let home = onboarding_home("backup-restore", json!({}));
+    let (view, cx) = opened(&home, cx);
+    click(cx, "section-general");
+    assert!(cx.debug_bounds("backup-restore").is_some());
+    assert!(cx.debug_bounds("restore-undo").is_none());
+
+    let to = home.root.join("kept.zip");
+    view.update(cx, |view, cx| {
+        view.make_backup(Some("paper lantern".into()), to.clone(), cx);
+    });
+    cx.run_until_parked();
+    let asked = restore::From::Backup {
+        path: to,
+        made_ms: 0,
+        sealed: true,
+    };
+    view.update_in(cx, |view, window, cx| {
+        view.ask_to_restore(asked, window, cx);
+    });
+    cx.run_until_parked();
+
+    click(cx, "restore-submit");
+    assert!(cx.debug_bounds("restore-modal").is_some(), "no password");
+    cx.simulate_input("paper lamp");
+    click(cx, "restore-submit");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("restore-modal").is_some(), "a wrong one");
+    assert!(view.read_with(cx, |view, _| view.note.is_none()));
+
+    cx.simulate_input("paper lantern");
+    click(cx, "restore-submit");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("restore-modal").is_none());
+    assert!(
+        view.read_with(cx, |view, _| view.note.is_some()),
+        "no dotori runs here to start again"
+    );
+}
+
+#[gpui::test]
+fn a_restore_can_be_undone_while_what_was_there_is_kept(cx: &mut TestAppContext) {
+    let home = onboarding_home("backup-undo", json!({}));
+    PcStore::new(&home)
+        .restored(&dotori_link::wire::Generation::default(), 1)
+        .expect("kept");
+    let (_, cx) = opened(&home, cx);
+    click(cx, "section-general");
+
+    click(cx, "restore-undo");
+    assert!(cx.debug_bounds("restore-modal").is_some());
+    click(cx, "restore-cancel");
+    assert!(cx.debug_bounds("restore-modal").is_none());
+}
+
+#[gpui::test]
 fn the_about_page_names_the_version_and_the_source(cx: &mut TestAppContext) {
     let home = onboarding_home("about", json!({}));
     let (view, cx) = opened(&home, cx);

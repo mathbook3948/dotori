@@ -52,6 +52,15 @@ pub struct Peer {
 }
 
 impl Peer {
+    /// What the owner knows the device as: its name, or the start of its id while it has none.
+    pub fn called(&self) -> String {
+        if self.name.trim().is_empty() {
+            format!("PC {}", self.device.get(..6).unwrap_or(&self.device))
+        } else {
+            self.name.clone()
+        }
+    }
+
     fn hear(&mut self, other: &Peer) -> bool {
         if other.heard <= self.heard {
             if self.address.is_none() && other.address.is_some() {

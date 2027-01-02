@@ -100,6 +100,12 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS topics (\
 
 const UPGRADES: &[versioned::Upgrade<'static>] = &[&|_| Ok(()), &|_| Ok(())];
 
+/// The latest format of the file of topics this dotori reads.
+#[cfg(feature = "window")]
+pub(crate) fn format() -> i64 {
+    versioned::format(UPGRADES)
+}
+
 const ARRANGED_MS: &str = "arranged_ms";
 
 /// One topic row as synced across linked PCs.

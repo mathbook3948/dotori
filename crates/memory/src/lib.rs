@@ -226,6 +226,13 @@ impl Memory {
         });
     }
 
+    /// Checks that the file at `path` is a memory graph this dotori reads.
+    pub fn check(path: &std::path::Path) -> Result<(), String> {
+        Graph::open_read_only(path)?
+            .map(drop)
+            .ok_or_else(|| String::from("there is no memory graph"))
+    }
+
     /// Opens memory only to read it, with no background work. A graph that was never made is
     /// empty. Search matches words only until an embedding is given with
     /// [`Memory::use_embedding`].

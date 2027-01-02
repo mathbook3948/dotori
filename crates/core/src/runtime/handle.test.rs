@@ -81,6 +81,7 @@ fn config(tool_timeout: Duration) -> AgentConfig {
         seen_capacity: NonZeroUsize::new(8).expect("non-zero"),
         tool_timeout,
         gather_for: Duration::ZERO,
+        past_until: None,
     }
 }
 
@@ -1074,6 +1075,29 @@ fn record(entry: Entry) -> Record {
     }
 }
 
+fn heard(id: &str, text: &str) -> Entry {
+    Entry::Heard {
+        thread: ThreadRef::new(0),
+        message: Message {
+            id: ExternalMessageId::new(id),
+            address: Address {
+                channel: channel_id("app"),
+                place: Place::new("main"),
+            },
+            sender: Sender {
+                id: ExternalUserId::new("me"),
+                name: String::from("me"),
+                role: Role::Owner,
+            },
+            content: Content::parse(text).expect("non-empty"),
+            audience: Some(Audience::Owner),
+            at: None,
+            host: None,
+            pc: None,
+        },
+    }
+}
+
 #[test]
 fn a_summary_in_the_record_comes_back_with_the_conversation_and_closes_nothing() {
     block_on(async {
@@ -1199,6 +1223,55 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
                 .any(|entry| matches!(entry, Entry::ToolReturned { .. })),
             "the stopped result is recorded"
         );
+    });
+}
+
+#[test]
+fn what_was_cut_off_before_the_past_ended_is_closed_and_never_gone_on_with() {
+    block_on(async {
+        let store = Arc::new(MemoryStore::default());
+        store.records.lock().expect("unpoisoned").extend([
+            record(heard("m1", "read it and research")),
+            record(Entry::Acted {
+                actions: vec![tool_call(), Action::Delegate(SubSessionSpec::default())],
+                answered: 1,
+                trace: None,
+                more: false,
+            }),
+            record(heard("m2", "and this")),
+        ]);
+        let past = AgentConfig {
+            past_until: Some(SystemTime::now()),
+            ..config(Duration::from_secs(1))
+        };
+        for start in 0..2 {
+            let (app, probe) = FakeChannel::new("app");
+            let (asked_tx, mut asked) = mpsc::unbounded_channel();
+            let mut ports = ports(app, Vec::new());
+            ports.model = Arc::new(model(move |request| {
+                let _ = asked_tx.send(request);
+                silence()
+            }));
+            ports.records = Arc::clone(&store) as _;
+            let agent = Agent::spawn(past.clone(), ports).await.expect("valid");
+
+            assert!(
+                time::timeout(Duration::from_millis(200), asked.recv())
+                    .await
+                    .is_err(),
+                "start {start} goes on with what is of the past"
+            );
+            if start == 1 {
+                owner_says(&probe, "m3", "where were we?");
+                let request = next(&mut asked).await;
+                assert!(tool_result(&request).is_some_and(|result| result.is_err()));
+                assert!(matches!(
+                    sub_session_outcome(&request),
+                    Some(SubSessionOutcome::Failed(_))
+                ));
+            }
+            agent.shutdown().await;
+        }
     });
 }
 

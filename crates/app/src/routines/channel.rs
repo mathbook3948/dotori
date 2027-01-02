@@ -87,6 +87,8 @@ pub(crate) struct RoutineChannel {
 pub(crate) struct KnownRuns {
     pub(crate) record: Arc<dyn RunRecord>,
     pub(crate) elsewhere: Arc<dyn Elsewhere>,
+    /// When the backup the routines come from was restored, or 0. A time before then never runs.
+    pub(crate) lives_since: i64,
 }
 
 /// Where the routine channel finds where a run's answer goes: the record, which keeps every
@@ -156,7 +158,9 @@ impl RoutineChannel {
             }
         };
         for routine in listing.routines {
-            if routine.over(&zone, now) {
+            let last_look = routine.last_look(&zone, now);
+            let ended_before = |slot: i64| slot < self.runs.lives_since;
+            if routine.over(&zone, now) || routine.last_only(&zone, now).is_some_and(ended_before) {
                 if let Err(error) = self
                     .routines
                     .remove_key(&routine.stem, now.as_millisecond())
@@ -165,8 +169,10 @@ impl RoutineChannel {
                 }
                 continue;
             }
-            let last_look = routine.last_look(&zone, now);
-            let Some(slot) = last_look.or_else(|| routine.due(&zone, now)) else {
+            let Some(slot) = last_look
+                .or_else(|| routine.due(&zone, now))
+                .filter(|slot| !ended_before(*slot))
+            else {
                 continue;
             };
             let ends = last_look.is_some() || routine.meta.schedule.once();

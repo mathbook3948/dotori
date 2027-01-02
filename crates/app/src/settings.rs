@@ -17,12 +17,17 @@ pub(crate) use forms::Form;
 pub(crate) use forms::SlackForm;
 pub(crate) use forms::TelegramForm;
 pub(crate) use store::changes;
+#[cfg(feature = "window")]
+pub(crate) use store::format;
 #[cfg(test)]
 pub(crate) use store::kept_at;
 pub(crate) use store::leave_only_own;
 #[cfg(feature = "window")]
 pub(crate) use store::leave_only_shared;
 pub(crate) use store::let_go;
+pub(crate) use store::take_own_of;
+#[cfg(feature = "window")]
+pub(crate) use store::time_shared;
 
 /// The time a part gets when it is given its first value without the owner choosing it against
 /// another PC's, such as the system's language or the value the part has by default. Any later

@@ -94,6 +94,12 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS runs (\
 
 const UPGRADES: &[versioned::Upgrade<'static>] = &[];
 
+/// The latest format of the file of what routines did this dotori reads.
+#[cfg(feature = "window")]
+pub(crate) fn format() -> i64 {
+    versioned::format(UPGRADES)
+}
+
 /// What happened to a routine while it ran.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Run {
@@ -149,6 +155,13 @@ impl Routine {
     /// Its last time, when it waits for something and has no time left to look.
     pub(crate) fn last_look(&self, zone: &TimeZone, now: Timestamp) -> Option<i64> {
         (self.meta.watch.is_some() && self.meta.enabled && self.next(zone, now).is_none())
+            .then(|| self.meta.schedule.last(zone, now))
+            .flatten()
+    }
+
+    /// Its last time, when it is on and no later one comes.
+    pub(crate) fn last_only(&self, zone: &TimeZone, now: Timestamp) -> Option<i64> {
+        (self.meta.enabled && self.next(zone, now).is_none())
             .then(|| self.meta.schedule.last(zone, now))
             .flatten()
     }

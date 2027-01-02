@@ -707,6 +707,7 @@ impl Desk {
             vec![telegram],
             screen,
             KnownRuns {
+                lives_since: 0,
                 record: Arc::new(Kept(Arc::clone(&book))),
                 elsewhere: Arc::clone(&elsewhere) as Arc<dyn Elsewhere>,
             },
@@ -875,6 +876,18 @@ async fn a_one_time_routine_missed_for_hours_runs_and_says_it_is_late() {
     assert!(names(&desk.routines).is_empty(), "it ran");
     desk.look().await;
     assert!(desk.pushed.try_recv().is_err(), "once");
+}
+
+#[tokio::test]
+async fn a_time_from_before_the_restored_backup_never_runs() {
+    let mut desk = Desk::new(Vec::new());
+    one_time(&desk, 180, None);
+    desk.channel.runs.lives_since = Timestamp::now().as_millisecond();
+
+    desk.look().await;
+
+    assert!(desk.pushed.try_recv().is_err());
+    assert_eq!(names(&desk.routines), Vec::<String>::new());
 }
 
 #[tokio::test]

@@ -84,6 +84,11 @@ BEGIN SELECT RAISE(ABORT, 'what was forgotten stays forgotten'); END;
 
 const UPGRADES: &[versioned::Upgrade<'static>] = &[&columns_filled_later, &topic_column];
 
+/// The latest format of a record file this dotori reads.
+pub fn format() -> i64 {
+    versioned::format(UPGRADES)
+}
+
 fn columns_filled_later(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
         "DROP TRIGGER records_never_change;

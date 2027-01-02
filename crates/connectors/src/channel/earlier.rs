@@ -74,7 +74,7 @@ pub(crate) fn said_late(at: SystemTime) -> Option<SystemTime> {
 }
 
 /// The time `ms` milliseconds after 1970.
-pub(crate) fn at_ms(ms: i64) -> SystemTime {
+pub fn at_ms(ms: i64) -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(u64::try_from(ms).unwrap_or_default())
 }
 

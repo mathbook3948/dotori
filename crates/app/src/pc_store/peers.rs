@@ -25,6 +25,23 @@ const VIA: &str = "via:";
 
 const WINDOW: &str = "window:";
 
+#[cfg(feature = "window")]
+impl PcStore {
+    /// What the owner's other PCs are called.
+    pub(crate) fn other_pcs(&self) -> Vec<String> {
+        self.with(Self::read_book).map_or_else(
+            |_| Vec::new(),
+            |book| {
+                book.peers
+                    .iter()
+                    .filter(|peer| !peer.window)
+                    .map(Peer::called)
+                    .collect()
+            },
+        )
+    }
+}
+
 impl Keep for PcStore {
     fn book(&self) -> Result<Book, String> {
         self.with(Self::read_book)

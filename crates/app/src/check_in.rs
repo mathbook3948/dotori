@@ -150,15 +150,18 @@ pub(crate) struct CheckInChannel {
     talk: Arc<Talk>,
     topics: Arc<Topics>,
     elsewhere: Arc<dyn Elsewhere>,
+    lives_since: i64,
     gave_way: AtomicI64,
 }
 
 impl CheckInChannel {
+    /// What was open before `lives_since`, when a backup was restored, is not looked at again.
     pub(crate) fn new(
         routines: Arc<Routines>,
         talk: Arc<Talk>,
         topics: Arc<Topics>,
         elsewhere: Arc<dyn Elsewhere>,
+        lives_since: i64,
     ) -> Self {
         Self {
             id: ChannelId::parse(CHECK_IN).expect("a valid channel id"),
@@ -166,6 +169,7 @@ impl CheckInChannel {
             talk,
             topics,
             elsewhere,
+            lives_since,
             gave_way: AtomicI64::new(0),
         }
     }
@@ -176,6 +180,7 @@ impl CheckInChannel {
             self.routines.set_checked_in(now_ms)?;
             return Ok(None);
         };
+        let last = last.max(self.lives_since);
         let Some(talked) = self.talk.last() else {
             return Ok(None);
         };

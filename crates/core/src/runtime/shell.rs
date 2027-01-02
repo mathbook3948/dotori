@@ -385,7 +385,7 @@ impl Shell {
             .topics
             .iter()
             .flat_map(|(topic, ts)| {
-                left_running(&ts.conversation)
+                left_running(&ts.conversation[ts.settled..])
                     .into_iter()
                     .filter_map(|(call, running)| {
                         Some(Event::ReturnedLate {

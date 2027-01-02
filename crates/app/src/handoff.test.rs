@@ -1209,6 +1209,7 @@ mod linked {
             seen_capacity: NonZeroUsize::new(8).expect("non-zero"),
             tool_timeout: Duration::from_secs(5),
             gather_for: Duration::ZERO,
+            past_until: None,
         };
         let ports = Ports {
             app: Arc::clone(&pc.app) as _,
