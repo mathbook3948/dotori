@@ -670,6 +670,59 @@ mod two_pcs {
         );
     }
 
+    #[tokio::test]
+    async fn words_another_pc_heard_but_did_not_record_here_reach_the_agent_that_runs_here_next() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+        let (recorded, lost) = (said("기록된 말"), said("사라질 말"));
+        let id = recorded.id.clone();
+        pcs.later_route.push(recorded).await.expect("sent");
+        pcs.later_route.push(lost).await.expect("sent");
+        until("the main PC hears both", || agent.held().len() == 2).await;
+        pcs.later_route.flush().await;
+        assert_eq!(agent.held().len(), 2, "nothing is sent twice on one line");
+
+        pcs.later_route.recorded(&id);
+
+        let next = Arc::new(Kept::default());
+        pcs.later_route
+            .hand_to(Arc::clone(&next) as Arc<dyn Inbox>, &pcs.later_app)
+            .await;
+        assert_eq!(next.texts(), ["사라질 말"]);
+        assert!(pcs.later_route.waiting.lock().expect("held").is_empty());
+    }
+
+    #[tokio::test]
+    async fn words_go_again_on_a_new_line_and_the_agent_that_has_them_takes_them_once() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+        let word = said("한 번만");
+        let id = word.id.clone();
+        pcs.later_route.push(word).await.expect("sent");
+        until("the main PC hears it", || agent.held().len() == 1).await;
+        assert!(!pcs.later_route.has_words(), "nothing is left to send");
+
+        for said in pcs.later_route.waiting.lock().expect("held").iter_mut() {
+            said.sent = Some((pcs.main.own.clone(), u64::MAX));
+        }
+        pcs.later_route.recorded(&id);
+        assert!(pcs.later_route.has_words(), "the new line has not had it");
+        pcs.later_route.flush().await;
+        assert!(pcs.later_route.waiting.lock().expect("held").is_empty());
+        pcs.later_route.push(said("다음")).await.expect("sent");
+
+        until("the next word comes", || agent.held().len() >= 2).await;
+        assert_eq!(agent.texts(), ["한 번만", "다음"]);
+    }
+
     fn shown(app: &AppChannel, wanted: &str) -> usize {
         app.backlog(None)
             .lines
@@ -827,7 +880,9 @@ mod two_pcs {
                 .waiting
                 .lock()
                 .expect("unpoisoned")
-                .is_empty()
+                .iter()
+                .all(|said| said.sent.is_some()),
+            "every word went out"
         );
     }
 
