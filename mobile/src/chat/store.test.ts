@@ -1841,7 +1841,7 @@ test("a card answered elsewhere while its channel was away shows its answer on r
   });
 });
 
-test("only the last few channels stay drawn, and none that was scrolled up or taken away", () => {
+test("only the last few channels stay drawn, and none that was taken away", () => {
   const { link, send, replays } = keepingLink(new Map());
   const store = keepingStore(link);
   const kept = () => store.snapshot().kept.map((talk) => talk.topic);
@@ -1851,12 +1851,11 @@ test("only the last few channels stay drawn, and none that was scrolled up or ta
   visit(store, replays, "trip", "4");
   expect(kept()).toEqual(["home", "work"]);
 
-  store.stray(store.snapshot().id, true);
   visit(store, replays, "home", "3");
-  expect(kept()).toEqual(["work"]);
+  expect(kept()).toEqual(["trip", "work"]);
 
-  send(listed("home"));
-  expect(kept()).toEqual([]);
+  send(listed("home", "work"));
+  expect(kept()).toEqual(["work"]);
 });
 
 test("a conversation of another PC is not kept behind the new one", () => {

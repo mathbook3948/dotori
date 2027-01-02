@@ -50,17 +50,37 @@ export function rowAt(rows: ArrayLike<Row>, offset: number): Row | undefined {
   return rows[from];
 }
 
-function keepStill(rolled: Rolled, content: Content, onStill: () => void) {
+export function placeHeld(
+  rolled: Pick<Rolled, "scrollTop" | "clientHeight">,
+  content: Content,
+  anchored: boolean,
+): () => void {
   let row: Row | undefined;
   let top = 0;
-  const anchored = CSS.supports("overflow-anchor", "auto");
-  let touched = false;
-  let stilling: ReturnType<typeof setTimeout> | null = null;
 
   function look() {
     row = rowAt(content.children, rolled.scrollTop + rolled.clientHeight / 2);
     top = row?.offsetTop ?? 0;
   }
+
+  look();
+  return () => {
+    const moved = row?.isConnected === true ? row.offsetTop - top : 0;
+    if (moved !== 0 && (!anchored || rolled.scrollTop <= 0)) {
+      rolled.scrollTop += moved;
+    }
+    look();
+  };
+}
+
+function keepStill(rolled: Rolled, content: Content, onStill: () => void) {
+  const hold = placeHeld(
+    rolled,
+    content,
+    CSS.supports("overflow-anchor", "auto"),
+  );
+  let touched = false;
+  let stilling: ReturnType<typeof setTimeout> | null = null;
 
   function wait() {
     if (stilling !== null) {
@@ -69,24 +89,13 @@ function keepStill(rolled: Rolled, content: Content, onStill: () => void) {
     stilling = touched ? null : setTimeout(onStill, STILL_MS);
   }
 
-  function settle() {
-    const moved = row?.isConnected === true ? row.offsetTop - top : 0;
-    if (moved !== 0 && (!anchored || rolled.scrollTop <= 0)) {
-      rolled.scrollTop += moved;
-    }
-    look();
+  function moved() {
+    hold();
     wait();
   }
 
   const how = { passive: true } as const;
-  rolled.addEventListener(
-    "scroll",
-    () => {
-      look();
-      wait();
-    },
-    how,
-  );
+  rolled.addEventListener("scroll", moved, how);
   for (const kind of ["touchstart", "touchend", "touchcancel"] as const) {
     rolled.addEventListener(
       kind,
@@ -97,8 +106,7 @@ function keepStill(rolled: Rolled, content: Content, onStill: () => void) {
       how,
     );
   }
-  look();
-  new ResizeObserver(settle).observe(content);
+  new ResizeObserver(moved).observe(content);
 }
 
 export function stayPut(
