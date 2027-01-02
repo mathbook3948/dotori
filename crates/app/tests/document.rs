@@ -93,6 +93,7 @@ impl Place {
     fn basic(&self) -> WithBasic {
         WithBasic {
             basic: BasicTools {
+                edits: Default::default(),
                 folder: self.folder.join("work"),
                 limit: Duration::from_secs(10),
                 patience: Duration::from_secs(30),

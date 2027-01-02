@@ -29,6 +29,7 @@ fn tools() -> (WithBasic, PathBuf) {
     let folder = dotori_testing::place("basic");
     let tools = WithBasic {
         basic: BasicTools {
+            edits: Default::default(),
             documents: no_parser(),
             folder: folder.join("work"),
             limit: Duration::from_secs(5),
@@ -643,6 +644,57 @@ async fn a_file_changed_since_it_was_read_is_left_alone_until_it_is_read_again()
         std::fs::read_to_string(&file).expect("read"),
         "a\nB\nthe owner's line\n"
     );
+}
+
+#[tokio::test]
+async fn edits_side_by_side_against_one_version_all_count_until_something_else_changes_the_file() {
+    let (tools, folder) = tools();
+    let file = folder.join("work").join("plan.md");
+    run(
+        &tools,
+        WRITE_FILE,
+        json!({ "path": "plan.md", "content": "a\nb\nc\n" }),
+    )
+    .await
+    .expect("wrote");
+    let seen = version(&tools, "plan.md").await;
+    let edit = |old: &str, new: &str| {
+        run(
+            &tools,
+            EDIT_FILE,
+            json!({ "path": "plan.md", "version": seen, "old": old, "new": new }),
+        )
+    };
+
+    let (a, b, c) = tokio::join!(edit("a", "A"), edit("b", "B"), edit("c", "C"));
+    for edited in [a, b, c] {
+        edited.expect("edited");
+    }
+    let text = || std::fs::read_to_string(&file).expect("read");
+    assert_eq!(text(), "A\nB\nC\n");
+
+    std::fs::write(&file, "A\nB\nC\nthe owner's line\n").expect("changed");
+    assert!(
+        edit("A", "1")
+            .await
+            .expect_err("stale")
+            .contains("changed since")
+    );
+    let now = version(&tools, "plan.md").await;
+    run(
+        &tools,
+        EDIT_FILE,
+        json!({ "path": "plan.md", "version": now, "old": "B", "new": "2" }),
+    )
+    .await
+    .expect("edited");
+    assert!(
+        edit("A", "1")
+            .await
+            .expect_err("stale")
+            .contains("changed since")
+    );
+    assert_eq!(text(), "A\n2\nC\nthe owner's line\n");
 }
 
 #[tokio::test]

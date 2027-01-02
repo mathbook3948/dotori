@@ -62,6 +62,7 @@ impl Probe {
         };
         let tools = WithBasic {
             basic: BasicTools {
+                edits: Default::default(),
                 documents: no_parser(),
                 folder: work.clone(),
                 limit: Duration::from_secs(20),

@@ -1541,6 +1541,7 @@ pub(crate) fn keep_to_itself() {
 fn basic(home: &Home, secrets: &[String], vault: &Arc<Vault>) -> BasicTools {
     let reach = Reach::here(Some(home.private()));
     BasicTools {
+        edits: Default::default(),
         documents: document::documents(home),
         folder: home.work(),
         limit: SHELL_LIMIT,

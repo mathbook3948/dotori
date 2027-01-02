@@ -134,6 +134,7 @@ fn owner_entry(role: Role) -> Entry {
 
 fn pc_tools(folder: &Path) -> PcTools {
     let basic = BasicTools {
+        edits: Default::default(),
         documents: no_parser(),
         folder: folder.to_path_buf(),
         limit: Duration::from_secs(20),
