@@ -109,6 +109,7 @@ fn trace(provider: &str, raw: &str, ids: &[&str], rejected: &[&str]) -> ModelTra
             .map(|id| Rejected {
                 id: (*id).to_owned(),
                 detail: String::from("bad input"),
+                ended: false,
             })
             .collect(),
     };

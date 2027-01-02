@@ -206,8 +206,8 @@ pub(super) fn parse(text: &str) -> Result<ModelReply, ModelError> {
             },
         })
         .collect();
-    let unsent = wrote.filter(|_| uses.is_empty());
     let decided = reply::decide(uses);
+    let unsent = decided.unsent(wrote);
     let trace = Trace {
         raw: choice.message,
         ids: decided.ids,

@@ -56,9 +56,9 @@ fn the_request_asks_for_adaptive_thinking_auto_tools_and_default_fallbacks() {
         .iter()
         .map(|t| t["name"].as_str().expect("name"))
         .collect();
-    assert_eq!(names, vec!["say", "read_file"]);
+    assert_eq!(names, vec!["say", "end_turn", "read_file"]);
     assert_eq!(
-        body["tools"][1]["input_schema"]["properties"]["path"]["type"],
+        body["tools"][2]["input_schema"]["properties"]["path"]["type"],
         "string"
     );
     assert_eq!(body["messages"][0]["role"], "user");
@@ -174,7 +174,7 @@ fn text_with_no_tool_use_is_unsent() {
     .expect("parsed");
 
     assert_eq!(
-        text_only.unsent.as_deref(),
+        text_only.unsent.as_ref().map(|unsent| unsent.text.as_str()),
         Some("It mostly stays the same.")
     );
     assert!(text_only.trace.is_some());
@@ -487,7 +487,7 @@ fn a_model_without_list_providers_is_not_offered_delegate() {
         .iter()
         .filter_map(|tool| tool["name"].as_str())
         .collect();
-    assert_eq!(names, ["say", "read_file"]);
+    assert_eq!(names, ["say", "end_turn", "read_file"]);
 }
 
 #[test]

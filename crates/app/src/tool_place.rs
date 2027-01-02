@@ -35,7 +35,7 @@ pub(crate) enum Works {
     Anywhere,
 }
 
-const ANYWHERE: [&str; 37] = [
+const ANYWHERE: [&str; 38] = [
     "add_fact",
     "answer_card",
     "ask_owner_to_add",
@@ -43,6 +43,7 @@ const ANYWHERE: [&str; 37] = [
     "delegate",
     "edit_instructions",
     "edit_memory",
+    "end_turn",
     "fetch_skill",
     "forget",
     "list_cards",

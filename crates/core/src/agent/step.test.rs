@@ -206,13 +206,24 @@ impl Harness {
     }
 
     fn model_writes_only(&mut self, text: &str) {
+        self.model_writes(text, false);
+    }
+
+    fn model_ends_beside(&mut self, text: &str) {
+        self.model_writes(text, true);
+    }
+
+    fn model_writes(&mut self, text: &str, ended: bool) {
         let call = self.call_in_flight();
         self.answer(
             call,
             Ok(ModelReply {
                 actions: Vec::new(),
                 trace: None,
-                unsent: Some(text.to_owned()),
+                unsent: Some(Unsent {
+                    text: text.to_owned(),
+                    ended,
+                }),
                 more: false,
             }),
         );
@@ -2956,6 +2967,80 @@ fn filler_after_the_answer_went_out_ends_the_turn_unasked() {
         Phase::Idle
     ));
     assert_eq!(unsent(&h), 0);
+}
+
+#[test]
+fn a_remark_beside_an_end_after_a_topics_answer_ends_the_turn_unasked() {
+    let mut h = Harness::new();
+    topic_answers(&mut h, "The lake is open until nine.");
+
+    h.model_ends_beside("Nothing to add to that.");
+
+    assert!(h.model_calls().is_empty());
+    assert_eq!(unsent(&h), 0);
+}
+
+#[test]
+fn an_end_after_the_answer_went_out_ends_the_turn_unasked() {
+    let mut h = Harness::new();
+    h.owner_says("call me Sora");
+    let thread = h.thread_of("call me Sora");
+    h.model_says_there_is_more(vec![say(thread, "Got it, Sora.")]);
+
+    h.model_ends_beside("That was all.");
+
+    assert!(h.model_calls().is_empty());
+    assert_eq!(unsent(&h), 0);
+}
+
+#[test]
+fn a_remark_beside_an_end_after_a_held_back_retelling_ends_the_turn_unasked() {
+    let (mut h, main, _) = asked_and_answered();
+    h.model_answers(vec![say(main, RETELLING)]);
+
+    h.model_ends_beside("Nothing to add to that.");
+
+    assert!(h.model_calls().is_empty());
+    assert_eq!(unsent(&h), 0);
+}
+
+#[test]
+fn a_remark_beside_an_end_is_asked_about_when_the_words_before_it_did_not_arrive() {
+    let mut h = Harness::new();
+    h.owner_says("call me Sora");
+    let thread = h.thread_of("call me Sora");
+    h.model_says_there_is_more(vec![say(thread, "Got it, Sora.")]);
+    h.feed(Event::DeliveryDone {
+        topic: None,
+        thread,
+        place: Place::new("main"),
+        text: String::from("Got it, Sora."),
+        files: Vec::new(),
+        before_card: false,
+        result: Err(ChannelError {
+            detail: String::from("window closed"),
+        }),
+    });
+
+    h.model_ends_beside("That did not reach you.");
+
+    assert_eq!(h.model_calls().len(), 1);
+}
+
+#[test]
+fn an_answer_written_beside_an_end_is_asked_about_when_the_owner_heard_nothing() {
+    let mut h = Harness::new();
+    h.owner_says("when does the lake close");
+    h.model_ends_beside("At nine.");
+    assert_eq!(h.model_calls().len(), 1, "the owner waits for it");
+
+    let mut h = Harness::new();
+    h.owner_says("when does the lake close");
+    let thread = h.thread_of("when does the lake close");
+    h.model_answers(vec![say(thread, "Let me look."), use_tool("t1")]);
+    h.tool_returns(Ok(String::from("21:00")));
+    h.model_ends_beside("At nine.");
+    assert_eq!(h.model_calls().len(), 1, "only the line before it went out");
 }
 
 #[test]

@@ -511,7 +511,10 @@ fn a_reply_with_no_content_and_no_calls_is_replayed_with_empty_content() {
 fn text_with_no_call_is_unsent_and_only_a_recorded_unsent_entry_tells_the_model() {
     let text_only = r#"{"choices":[{"message":{"role":"assistant","content":"It mostly stays the same.","tool_calls":[]},"finish_reason":"stop"}]}"#;
     let reply = parse(text_only).expect("parsed");
-    assert_eq!(reply.unsent.as_deref(), Some("It mostly stays the same."));
+    assert_eq!(
+        reply.unsent.as_ref().map(|unsent| unsent.text.as_str()),
+        Some("It mostly stays the same.")
+    );
 
     let acted = Entry::Acted {
         actions: reply.actions,
@@ -561,6 +564,26 @@ fn text_with_no_call_is_unsent_and_only_a_recorded_unsent_entry_tells_the_model(
 }
 
 #[test]
+fn a_turn_ended_with_end_turn_is_replayed_with_a_result_for_the_call() {
+    let ended = r#"{"choices":[{"message":{"role":"assistant","content":"Read already.","tool_calls":[{"id":"e1","type":"function","function":{"name":"end_turn","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#;
+    let reply = parse(ended).expect("parsed");
+    assert!(reply.actions.is_empty());
+    assert!(!reply.more);
+
+    let acted = Entry::Acted {
+        actions: reply.actions,
+        answered: 1,
+        trace: reply.trace,
+        more: false,
+    };
+    let next = &sent(&config(), &request(vec![heard("hi"), acted, heard("next")]))["messages"];
+
+    assert_eq!(next[2]["tool_calls"][0]["id"], "e1");
+    assert_eq!(next[3]["role"], "tool");
+    assert_eq!(next[3]["tool_call_id"], "e1");
+}
+
+#[test]
 fn a_reply_with_a_call_or_no_text_is_not_unsent() {
     let blank =
         r#"{"choices":[{"message":{"role":"assistant","content":" "},"finish_reason":"stop"}]}"#;
@@ -574,7 +597,11 @@ fn text_given_as_content_parts_counts_as_text() {
     let parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"It mostly stays the same."}]},"finish_reason":"stop"}]}"#;
     let blank_parts = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"  "}]},"finish_reason":"stop"}]}"#;
     assert_eq!(
-        parse(parts).expect("parsed").unsent.as_deref(),
+        parse(parts)
+            .expect("parsed")
+            .unsent
+            .as_ref()
+            .map(|unsent| unsent.text.as_str()),
         Some("It mostly stays the same."),
         "text in content parts is text too"
     );
@@ -593,11 +620,19 @@ fn a_refusal_with_no_call_is_unsent_too() {
     let refused_part = r#"{"choices":[{"message":{"role":"assistant","content":[{"type":"refusal","refusal":"I can't help with that."}]},"finish_reason":"stop"}]}"#;
 
     assert_eq!(
-        parse(refused).expect("parsed").unsent.as_deref(),
+        parse(refused)
+            .expect("parsed")
+            .unsent
+            .as_ref()
+            .map(|unsent| unsent.text.as_str()),
         Some("I can't help with that.")
     );
     assert_eq!(
-        parse(refused_part).expect("parsed").unsent.as_deref(),
+        parse(refused_part)
+            .expect("parsed")
+            .unsent
+            .as_ref()
+            .map(|unsent| unsent.text.as_str()),
         Some("I can't help with that.")
     );
     let odd = r#"{"choices":[{"message":{"role":"assistant","content":null,"refusal":{"reason":"x"}},"finish_reason":"stop"}]}"#;

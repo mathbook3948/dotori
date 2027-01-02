@@ -87,6 +87,7 @@ import {
   VaultItem,
   VaultList,
   VaultNote,
+  retold,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
 import {
@@ -263,14 +264,16 @@ function cameOf(face: unknown, read: Read): Came | null {
   const said = typeof body === "string" ? body.trim() : "";
   const outputs = field(face, "outputs");
   const told = Array.isArray(outputs) ? outputs.map(outputOf) : [];
+  const drawn = once(() => (said === "" ? [] : read(said)));
   const came: Came = {
     note: noteOf(field(face, "note")),
     said,
-    body: said === "" ? [] : read(said),
+    get body() {
+      return drawn();
+    },
     outputs: told.filter((output) => output !== null),
   };
-  const empty =
-    came.note === null && came.body.length === 0 && came.outputs.length === 0;
+  const empty = came.note === null && said === "" && came.outputs.length === 0;
   return empty ? null : came;
 }
 
@@ -2182,7 +2185,7 @@ function naming(): Naming {
     const nth = (times.get(said) ?? 0) + 1;
     times.set(said, nth);
     const id = nth === 1 ? said : `${said}-${String(nth)}`;
-    return { ...event, line: { ...event.line, id } };
+    return { ...event, line: retold(event.line, { id }) };
   }
   return named;
 }

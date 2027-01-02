@@ -10,8 +10,8 @@ pub(super) const ASKED: &str = "held back until the calls beside it were done, a
     the owner's answer on a card, so it may not be true yet";
 /// Why a retelling did not go out. The model is called once more to say only what is new.
 pub(super) const RETOLD: &str = "not sent, because the owner has already read most of it in the \
-    channel's answer here. Say only what that answer does not, or nothing when there is nothing \
-    to add";
+    channel's answer here. Say only what that answer does not, or call end_turn when there is \
+    nothing to add";
 
 /// Whether the app still shows words that did not reach the chat room `address`, for the reason
 /// `detail`, so the owner reads an answer the room never got. What dotori kept back itself was

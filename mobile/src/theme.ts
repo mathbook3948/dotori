@@ -69,6 +69,8 @@ export type Place = {
   readonly paddingTop?: number;
   readonly paddingBottom?: number;
   readonly backgroundColor?: string;
+  readonly visibility?: "hidden";
+  readonly contentVisibility?: "hidden";
 };
 
 export function placed(place: Place): Place {

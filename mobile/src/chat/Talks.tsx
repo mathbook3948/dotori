@@ -1,4 +1,11 @@
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import {
+  startTransition,
+  useDeferredValue,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import {
   FlatList,
   RefreshControl,
@@ -254,10 +261,12 @@ export type TalkHandle = {
   readonly toQuoted: (quote: Quote) => void;
 };
 
+type Place = "shown" | "arriving" | "kept";
+
 type Shown = {
-  readonly ref?: Ref<TalkHandle>;
+  readonly handle: Ref<TalkHandle> | null;
   readonly talk: Talk;
-  readonly arriving: boolean;
+  readonly place: Place;
   readonly over: number;
   readonly under: number;
   readonly thinking: boolean;
@@ -268,17 +277,25 @@ type Shown = {
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onArrived: (id: string) => void;
-  readonly onFar: (far: boolean) => void;
+  readonly onFar: (id: string, far: boolean) => void;
   readonly onAway: (id: string, away: boolean) => void;
   readonly onSeen: (id: string, seen: ReadonlySet<string>) => void;
   readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
   readonly onQuote: (quote: Quote) => void;
 };
 
+const HIDDEN = placed({ visibility: "hidden", contentVisibility: "hidden" });
+
+const TALK_IDS = {
+  shown: "talk",
+  arriving: "talk-arriving",
+  kept: "talk-kept",
+} as const satisfies Record<Place, string>;
+
 function TalkView({
-  ref,
+  handle,
   talk,
-  arriving,
+  place,
   over,
   under,
   thinking,
@@ -329,7 +346,7 @@ function TalkView({
           animated: true,
           viewPosition: 0.5,
         }),
-      showLatest: onFar,
+      showLatest: (far) => onFar(id, far),
       setAway(far) {
         setAway(far);
         onAway(id, far);
@@ -340,7 +357,16 @@ function TalkView({
   }
 
   function older(ahead = OLDER.ahead) {
-    loadOlder(currentTrack(), port(), items, from, { ...OLDER, ahead });
+    loadOlder(
+      currentTrack(),
+      {
+        ...port(),
+        setTop: (id) => startTransition(() => setTop(id)),
+      },
+      items,
+      from,
+      { ...OLDER, ahead },
+    );
   }
 
   useImperativeHandle(still, () => ({
@@ -353,7 +379,7 @@ function TalkView({
     },
   }));
 
-  useImperativeHandle(ref, () => ({
+  useImperativeHandle(handle, () => ({
     toLatest: () => jumpToLatest(currentTrack(), port()),
     toItem: (item) =>
       jumpToItem(currentTrack(), port(), items, shownItems, from, item),
@@ -413,11 +439,17 @@ function TalkView({
 
   return (
     <View
-      testID={arriving ? "talk-arriving" : "talk"}
-      style={[styles.talk, arriving ? styles.arriving : null]}
-      pointerEvents={arriving ? "none" : "box-none"}
-      accessibilityElementsHidden={arriving}
-      importantForAccessibility={arriving ? "no-hide-descendants" : "auto"}
+      testID={TALK_IDS[place]}
+      style={[
+        styles.talk,
+        place === "arriving" ? styles.arriving : null,
+        place === "kept" ? HIDDEN : null,
+      ]}
+      pointerEvents={place === "shown" ? "box-none" : "none"}
+      accessibilityElementsHidden={place !== "shown"}
+      importantForAccessibility={
+        place === "shown" ? "auto" : "no-hide-descendants"
+      }
     >
       <ChatFeed
         ref={list}
@@ -456,10 +488,22 @@ function TalkView({
   );
 }
 
+type Drawn = readonly [Talk, Place];
+
+function joined(others: readonly Drawn[], one: Drawn): readonly Drawn[] {
+  const at = Number(one[0].id);
+  return [
+    ...others.filter(([other]) => Number(other.id) < at),
+    one,
+    ...others.filter(([other]) => Number(other.id) > at),
+  ];
+}
+
 export function Talks({
   ref,
   talk,
   leaving,
+  kept,
   thinking,
   sought,
   over,
@@ -475,41 +519,31 @@ export function Talks({
   onSeen,
   onHold,
   onQuote,
-}: Omit<Shown, "arriving" | "ref"> & {
+}: Omit<Shown, "place" | "handle"> & {
   readonly ref: Ref<TalkHandle>;
   readonly leaving: Talk | null;
+  readonly kept: readonly Talk[];
 }) {
-  return (
-    <>
-      {leaving === null ? null : (
-        <TalkView
-          key={leaving.id}
-          talk={leaving}
-          arriving={false}
-          thinking={leaving.working}
-          sought={null}
-          over={over}
-          under={under}
-          pulling={pulling}
-          pictures={pictures}
-          rooms={rooms}
-          styles={styles}
-          scheme={scheme}
-          onArrived={onArrived}
-          onFar={onFar}
-          onAway={onAway}
-          onSeen={onSeen}
-          onHold={onHold}
-          onQuote={onQuote}
-        />
-      )}
+  const begun = useDeferredValue(talk.id) === talk.id;
+  const drawn: readonly Drawn[] = [
+    ...kept.map((one) => [one, "kept"] as const),
+    ...(leaving === null ? [] : [[leaving, "shown"] as const]),
+    ...(leaving === null
+      ? [[talk, "shown"] as const]
+      : begun
+        ? [[talk, "arriving"] as const]
+        : []),
+  ];
+  return drawn
+    .reduce(joined, [])
+    .map(([one, place]) => (
       <TalkView
-        key={talk.id}
-        ref={ref}
-        talk={talk}
-        arriving={leaving !== null}
-        thinking={thinking}
-        sought={sought}
+        key={one.id}
+        handle={one === talk ? ref : null}
+        talk={one}
+        place={place}
+        thinking={one === talk ? thinking : one.working}
+        sought={one === talk ? sought : null}
         over={over}
         under={under}
         pulling={pulling}
@@ -524,6 +558,5 @@ export function Talks({
         onHold={onHold}
         onQuote={onQuote}
       />
-    </>
-  );
+    ));
 }

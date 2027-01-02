@@ -60,6 +60,13 @@ export type Line = {
   readonly from?: From;
 };
 
+export function retold(line: Line, to: Partial<Omit<Line, "blocks">>): Line {
+  return Object.create(Object.prototype, {
+    ...Object.getOwnPropertyDescriptors(line),
+    ...Object.getOwnPropertyDescriptors(to),
+  });
+}
+
 export type From = { readonly topic: string; readonly name: string };
 
 export type SentFile = { readonly id: string; readonly name: string };
@@ -925,6 +932,7 @@ export type LinkEvent =
       readonly gone: readonly string[];
     }
   | { readonly kind: "again" }
+  | { readonly kind: "forgot" }
   | { readonly kind: "recalling" }
   | { readonly kind: "recalled" }
   | { readonly kind: "live"; readonly at: number | null }
