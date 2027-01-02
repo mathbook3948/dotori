@@ -33,6 +33,9 @@ use super::file;
 const ZONE: &str = "zone";
 const DEFINED: &str = "defined_ms";
 const FILES: &str = "files";
+const CHECK_IN: &str = "check_in";
+const OFF: &str = "off";
+const CHECKED_IN: &str = "checked_in_ms";
 
 pub(super) fn join(ours: Option<&Run>, theirs: &Run, newer: bool) -> Run {
     let Some(ours) = ours else {
@@ -264,7 +267,69 @@ fn write_zone(connection: &Connection, name: Option<&str>) -> rusqlite::Result<(
     Ok(())
 }
 
+fn write_checks_in(connection: &Connection, on: bool) -> rusqlite::Result<()> {
+    if on {
+        connection.execute("DELETE FROM options WHERE key = ?1", [CHECK_IN])?;
+    } else {
+        connection.execute(
+            "INSERT OR REPLACE INTO options (key, value) VALUES (?1, ?2)",
+            params![CHECK_IN, OFF],
+        )?;
+    }
+    Ok(())
+}
+
+fn write_checked_in(connection: &Connection, at_ms: i64) -> rusqlite::Result<bool> {
+    if meta_value(connection, CHECKED_IN)?.unwrap_or(0) >= at_ms {
+        return Ok(false);
+    }
+    connection.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+        params![CHECKED_IN, at_ms],
+    )?;
+    Ok(true)
+}
+
 impl Routines {
+    /// Whether dotori looks for something to bring up by itself, as the owner set it on any of
+    /// their PCs.
+    pub(crate) fn checks_in(&self) -> Result<bool, String> {
+        self.with(|connection| {
+            let set: Option<String> = connection
+                .query_row(
+                    "SELECT value FROM options WHERE key = ?1",
+                    [CHECK_IN],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            Ok(set.as_deref() != Some(OFF))
+        })
+    }
+
+    /// Sets on every PC whether dotori looks for something to bring up by itself.
+    pub(crate) fn set_checks_in(&self, on: bool, now_ms: i64) -> Result<(), String> {
+        self.with(|connection| {
+            versioned::immediate(connection, |connection| {
+                write_checks_in(connection, on)?;
+                stamp(connection, now_ms)
+            })
+        })?;
+        self.changes.notify_one();
+        Ok(())
+    }
+
+    /// When dotori last looked for something to bring up, on whichever PC, or when it began to
+    /// count. `None` before that.
+    pub(crate) fn checked_in(&self) -> Result<Option<i64>, String> {
+        self.with(|connection| meta_value(connection, CHECKED_IN))
+    }
+
+    pub(crate) fn set_checked_in(&self, at_ms: i64) -> Result<(), String> {
+        self.with(|connection| write_checked_in(connection, at_ms))?;
+        self.changes.notify_one();
+        Ok(())
+    }
+
     /// Notes that the PC `pc` told every run it knows of at `now_ms`.
     pub(super) fn told_by(&self, pc: &str, now_ms: i64) {
         locked(&self.told).insert(pc.to_owned(), now_ms);
@@ -376,6 +441,8 @@ impl Routines {
             files,
             runs,
             zone: Some(self.zone_name()?.unwrap_or_default()),
+            checks_in: Some(self.checks_in()?),
+            checked_in_ms: self.checked_in()?.unwrap_or(0),
         })
     }
 
@@ -419,6 +486,7 @@ impl Routines {
             versioned::immediate(connection, |connection| {
                 let mine = all_runs(connection)?;
                 let mut changed = newer;
+                changed |= write_checked_in(connection, copy.checked_in_ms)?;
                 for (key, theirs) in &copy.runs {
                     let Some(found) = files.iter().find(|found| &found.stem == key) else {
                         continue;
@@ -439,6 +507,9 @@ impl Routines {
                         "INSERT OR REPLACE INTO options (key, value) VALUES (?1, ?2)",
                         params![FILES, folder_print(&files)],
                     )?;
+                    if let Some(on) = copy.checks_in {
+                        write_checks_in(connection, on)?;
+                    }
                     match copy.zone.as_deref() {
                         None => {}
                         Some("") => write_zone(connection, None)?,

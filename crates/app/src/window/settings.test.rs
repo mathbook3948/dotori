@@ -23,6 +23,7 @@ use super::about::Newer;
 use super::about::filled;
 use super::connectors::ConnectorBad;
 use super::connectors::presets_left;
+use super::general::CHECKS_IN_SWITCH;
 use super::general::COMMANDS_SWITCH;
 use super::general::LOGIN_SWITCH;
 use super::providers::Signing;
@@ -6470,6 +6471,22 @@ fn the_login_switch_keeps_the_choice_for_this_pc(cx: &mut TestAppContext) {
     click(cx, LOGIN_SWITCH);
     assert!(view.read_with(cx, |view, _| view.starts_at_login));
     assert_eq!(PcStore::new(&home).starts_at_login(), Ok(true));
+}
+
+#[gpui::test]
+fn the_check_in_switch_is_on_until_the_owner_turns_it_off(cx: &mut TestAppContext) {
+    let home = onboarding_home("checks-in", json!({}));
+    let (view, cx) = opened(&home, cx);
+    click(cx, "section-general");
+    assert!(view.read_with(cx, |view, _| view.checks_in));
+
+    click(cx, CHECKS_IN_SWITCH);
+    assert!(!view.read_with(cx, |view, _| view.checks_in));
+    assert_eq!(Routines::of(&home).checks_in(), Ok(false));
+
+    click(cx, CHECKS_IN_SWITCH);
+    assert!(view.read_with(cx, |view, _| view.checks_in));
+    assert_eq!(Routines::of(&home).checks_in(), Ok(true));
 }
 
 #[gpui::test]

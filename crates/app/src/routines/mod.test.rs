@@ -439,7 +439,7 @@ fn a_file_from_another_pc_cannot_climb_out_of_the_folder() {
             source: String::from("const meta = {};"),
         }],
         runs: Vec::new(),
-        zone: None,
+        ..RoutinesCopy::default()
     };
 
     here.take(&copy).expect("took");
@@ -479,6 +479,39 @@ fn the_owner_sets_one_time_zone_for_every_pc() {
 
     let refused = here.set_zone(Some("Mars/Olympus"), 30);
     assert!(refused.expect_err("refused").contains("not a time zone"));
+}
+
+#[test]
+fn every_pc_knows_the_last_check_in_and_whether_the_owner_turned_them_off() {
+    let here = routines();
+    let there = routines();
+    assert_eq!(here.checks_in(), Ok(true), "on at first");
+    assert_eq!(here.checked_in(), Ok(None));
+
+    here.set_checks_in(false, 10).expect("set");
+    here.set_checked_in(500).expect("kept");
+    assert_eq!(there.take(&here.copy().expect("copy")), Ok(true));
+    assert_eq!(there.checks_in(), Ok(false));
+    assert_eq!(there.checked_in(), Ok(Some(500)));
+
+    there.set_checked_in(900).expect("kept");
+    there.take(&here.copy().expect("copy")).expect("took");
+    assert_eq!(there.checked_in(), Ok(Some(900)), "the later one stays");
+
+    let mut older = here.copy().expect("copy");
+    older.defined_ms = 20;
+    older.checks_in = None;
+    older.checked_in_ms = 0;
+    there.take(&older).expect("took");
+    assert_eq!(there.checks_in(), Ok(false), "an older dotori does not say");
+    assert_eq!(there.checked_in(), Ok(Some(900)));
+}
+
+#[test]
+fn a_copy_from_an_older_dotori_still_reads() {
+    let copy: RoutinesCopy =
+        serde_json::from_str(r#"{"defined_ms":1,"files":[],"runs":[],"zone":null}"#).expect("read");
+    assert_eq!((copy.checks_in, copy.checked_in_ms), (None, 0));
 }
 
 type Book = Arc<Mutex<Vec<Incoming>>>;
@@ -1400,7 +1433,7 @@ fn a_busy_file_without_a_check_is_not_a_routine_however_it_came() {
             ),
         }],
         runs: Vec::new(),
-        zone: None,
+        ..RoutinesCopy::default()
     };
     routines.take(&copy).expect("taken");
     std::fs::write(

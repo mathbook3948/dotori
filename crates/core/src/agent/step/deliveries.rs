@@ -9,6 +9,8 @@ use crate::message::Address;
 use crate::message::Place;
 use crate::message::TOPIC;
 
+use super::give_up_looking;
+
 /// A delivery that is over, sent or not.
 pub(super) struct Delivered {
     pub(super) thread: ThreadRef,
@@ -54,12 +56,14 @@ pub(super) fn on_delivery_done(
             _ => Vec::new(),
         },
         Err(error) => {
+            let effects = give_up_looking(state);
+            let ts = state.topic_mut(&topic);
             ts.conversation.push(Entry::DeliveryFailed {
                 thread,
                 text,
                 detail: error.detail,
             });
-            Vec::new()
+            effects
         }
     }
 }
@@ -69,6 +73,7 @@ pub(super) fn on_channel_ended(
     channel: ChannelId,
     result: Result<(), ChannelError>,
 ) -> Vec<Effect> {
+    let effects = give_up_looking(state);
     state
         .topic_mut(&None)
         .conversation
@@ -76,5 +81,5 @@ pub(super) fn on_channel_ended(
             channel,
             detail: result.err().map(|error| error.detail),
         });
-    Vec::new()
+    effects
 }

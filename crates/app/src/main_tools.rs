@@ -346,7 +346,9 @@ fn clipped(text: &str, limit: usize) -> String {
 
 fn owner_said(conversation: &[Entry]) -> Vec<OwnerSaid> {
     match last_heard(conversation) {
-        Some(last) if last.sender.role == Role::Routine => return Vec::new(),
+        Some(last) if matches!(last.sender.role, Role::Routine | Role::CheckIn) => {
+            return Vec::new();
+        }
         Some(last)
             if last.sender.role == Role::Dotori
                 && !topics::is_reply_place(last.address.place.as_str()) =>

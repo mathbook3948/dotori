@@ -246,6 +246,35 @@ impl SettingsView {
         )
     }
 
+    pub(super) fn checks_in_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        form::row_beside(
+            theme,
+            words().settings.checks_in,
+            switch(
+                theme,
+                CHECKS_IN_SWITCH,
+                self.checks_in,
+                self.flipped(CHECKS_IN_SWITCH),
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _, _, cx| view.flip_checks_in(cx))),
+            [],
+        )
+    }
+
+    fn flip_checks_in(&mut self, cx: &mut Context<Self>) {
+        let on = !self.checks_in;
+        match Routines::of(&self.home).set_checks_in(on, now_ms()) {
+            Ok(()) => {
+                self.slid(CHECKS_IN_SWITCH, 0);
+                self.checks_in = on;
+                self.note = None;
+            }
+            Err(error) => self.note = Some(Note::Failed(SharedString::from(error))),
+        }
+        cx.notify();
+    }
+
     pub(super) fn browser_card(
         &self,
         theme: &Theme,
@@ -456,6 +485,7 @@ fn theme_label(name: &str) -> &'static str {
 }
 
 pub(super) const LOGIN_SWITCH: &str = "login-switch";
+pub(super) const CHECKS_IN_SWITCH: &str = "checks-in-switch";
 pub(super) const COMMANDS_SWITCH: &str = "commands-switch";
 
 fn path_field(

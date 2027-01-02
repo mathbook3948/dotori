@@ -155,6 +155,7 @@ impl Shell {
                 Arc::clone(&channel),
                 Arc::clone(&window),
                 tx.clone(),
+                Arc::clone(&acks),
             );
             let outbox = spawn_outbox(&mut senders, Arc::clone(&channel), end.clone());
             outboxes.insert(channel.id().clone(), outbox);
@@ -404,9 +405,10 @@ impl Shell {
 
     fn record_new(&self, state: &mut AgentState) {
         for (topic, ts) in &mut state.topics {
-            if ts.flushed < ts.conversation.len() {
-                self.record(topic, &ts.conversation[ts.flushed..]);
-                ts.flushed = ts.conversation.len();
+            let lasting = ts.lasting();
+            if ts.flushed < lasting {
+                self.record(topic, &ts.conversation[ts.flushed..lasting]);
+                ts.flushed = lasting;
             }
         }
     }
@@ -460,8 +462,11 @@ impl Shell {
                 call,
                 conversation,
                 gather,
+                apart,
             } => {
-                self.sent.insert(topic.clone(), Instant::now());
+                if !apart {
+                    self.sent.insert(topic.clone(), Instant::now());
+                }
                 if let Some(quiet) = self.quiet.remove(&topic) {
                     quiet.abort();
                 }
@@ -712,10 +717,11 @@ fn spawn_channel(
     channel: Arc<dyn Channel>,
     app: Arc<dyn AppWindow>,
     tx: mpsc::Sender<Event>,
+    acks: Acks,
 ) {
     tasks.spawn(async move {
         let id = channel.id().clone();
-        let inbox = Arc::new(ChannelInbox::new(id.clone(), app, tx.clone()));
+        let inbox = Arc::new(ChannelInbox::new(id.clone(), app, tx.clone(), acks));
         let result = caught(|| channel.run(inbox))
             .await
             .unwrap_or_else(|detail| Err(ChannelError { detail }));

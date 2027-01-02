@@ -535,3 +535,18 @@ fn a_request_from_another_topic_names_the_files_that_came_with_it() {
     }
     assert_eq!(lines(&[request])[0]["files"], json!(["/a.zip"]));
 }
+
+#[test]
+fn a_check_in_is_no_request_of_the_owners() {
+    let shown = lines(&[
+        said("app", "m1", Role::Owner, "my dentist is on Friday"),
+        said(
+            CHECK_IN,
+            "c1",
+            Role::CheckIn,
+            "see whether anything needs looking after",
+        ),
+    ]);
+    assert_eq!(shown[0]["from"], "owner");
+    assert_eq!(shown[1], json!({ "from": "check-in" }));
+}

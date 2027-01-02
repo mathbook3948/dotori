@@ -15,6 +15,7 @@ use dotori_core::llm::ModelTrace;
 use dotori_core::message::Address;
 use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
+use dotori_core::message::CHECK_IN;
 use dotori_core::message::Content;
 use dotori_core::message::ImageFormat;
 use dotori_core::message::Message;
@@ -125,6 +126,27 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                         text: String::from("개발에 넘겨 줘"),
                         at: Some(UNIX_EPOCH + Duration::from_millis(1_699_999_999_000)),
                     }]),
+                audience: Some(Audience::Owner),
+                at: None,
+                host: None,
+                pc: None,
+            },
+        },
+        Entry::Heard {
+            thread: ThreadRef::new(6),
+            message: Message {
+                id: ExternalMessageId::new("check-in-1700000000000"),
+                address: Address {
+                    channel: ChannelId::parse(CHECK_IN).expect("valid"),
+                    place: Place::new(CHECK_IN),
+                },
+                sender: Sender {
+                    id: ExternalUserId::new(CHECK_IN),
+                    name: String::from(CHECK_IN),
+                    role: Role::CheckIn,
+                },
+                content: Content::parse("See whether anything needs looking after.")
+                    .expect("non-empty"),
                 audience: Some(Audience::Owner),
                 at: None,
                 host: None,

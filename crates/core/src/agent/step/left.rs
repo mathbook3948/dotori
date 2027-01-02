@@ -12,6 +12,7 @@ use crate::conversation::ThreadRef;
 
 use super::absorb;
 use super::await_ends;
+use super::give_up_looking;
 
 /// Goes on with a turn another PC left. When the conversation, loaded from the record, has none
 /// of it, the turn joins whole, so no call it made is made again. When it has some of it, the
@@ -26,6 +27,7 @@ pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec
         threads,
         entries,
     } = left;
+    let mut effects = give_up_looking(state);
     let ts = state.topic_mut(&topic);
     let known: Vec<bool> = entries
         .iter()
@@ -87,7 +89,7 @@ pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec
             });
         }
     }
-    let mut effects = vec![Effect::Acknowledge(ack, true)];
+    effects.push(Effect::Acknowledge(ack, true));
     if joining.is_empty() {
         return effects;
     }

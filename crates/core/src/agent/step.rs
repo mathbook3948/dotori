@@ -24,7 +24,9 @@ use crate::agent::state::Phase;
 use crate::agent::state::Reply;
 use crate::agent::state::Summarizing;
 use crate::carried::Reason;
+use crate::carried::Room;
 use crate::carried::carried;
+use crate::carried::lately;
 use crate::carried::plan;
 use crate::channel::Traffic;
 use crate::conversation::Action;
@@ -39,6 +41,7 @@ use crate::llm::ModelRequest;
 use crate::llm::SummaryRequest;
 use crate::llm::Unsent;
 use crate::message::Address;
+use crate::message::CHECK_IN;
 use crate::message::Content;
 use crate::message::Incoming;
 use crate::message::Message;
@@ -62,6 +65,12 @@ const MOST_TIMES_GOING_ON: usize = 8;
 /// The whole agent behavior as a pure transition. No I/O, no clock, no tasks.
 /// A stale or duplicate result matches no id and is ignored.
 pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
+    let effects = take(state, event);
+    settled(state);
+    effects
+}
+
+fn take(state: &mut AgentState, event: Event) -> Vec<Effect> {
     match event {
         Event::Received {
             channel,
@@ -69,6 +78,13 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             at,
             host,
         } => on_received(state, channel, incoming, at, host),
+        Event::CheckIn {
+            channel,
+            incoming,
+            at,
+            host,
+            ack,
+        } => on_check_in(state, channel, incoming, at, host, ack),
         Event::ModelDone {
             call,
             result,
@@ -166,10 +182,14 @@ fn on_received(
         channel,
         place: incoming.place,
     };
+    let role = Role::on(&address.channel);
+    let mut effects = match (&topic, role) {
+        (None, _) | (_, Role::Owner) => give_way(state, &topic),
+        _ => Vec::new(),
+    };
     let app = state.wiring.app.clone();
     let ts = state.topic_mut(&topic);
     let thread = ts.threads.intern(address.clone());
-    let mut effects = Vec::new();
     if address.channel != app {
         effects.push(Effect::Show(Traffic {
             topic: topic.clone(),
@@ -180,7 +200,6 @@ fn on_received(
             before_card: false,
         }));
     }
-    let role = Role::on(&address.channel);
     ts.conversation.push(Entry::Heard {
         thread,
         message: Message {
@@ -203,8 +222,8 @@ fn on_received(
 }
 
 fn on_forgotten(state: &mut AgentState, entries: &[Entry]) -> Vec<Effect> {
+    let mut effects = give_up_looking(state);
     let topics: Vec<Option<String>> = state.topics.keys().cloned().collect();
-    let mut effects = Vec::new();
     for topic in topics {
         let mut first: Option<usize> = None;
         {
@@ -298,6 +317,7 @@ fn run_reply(
     let Reply { result, beside } = reply;
     let mut reply = match result {
         Ok(reply) => reply,
+        Err(_) if state.topic_mut(topic).looking() => return give_up_looking(state),
         Err(error) => {
             let ts = state.topic_mut(topic);
             ts.conversation.push(Entry::ModelFailed {
@@ -308,6 +328,9 @@ fn run_reply(
                 return call_model(state, topic);
             }
             ts.phase = Phase::Idle;
+            if ts.check_in.is_some() {
+                return summarize(state, topic, Reason::Full).into_iter().collect();
+            }
             let origin = Origin::of(&ts.conversation[..answered]);
             let mut effects = vec![Effect::Failed {
                 topic: topic.clone(),
@@ -319,6 +342,7 @@ fn run_reply(
             return effects;
         }
     };
+    let acted = beside.acts.then(|| now_acting(state.topic_mut(topic)));
     for action in &mut reply.actions {
         if let Action::Delegate(spec) = action {
             spec.topic = topic.clone();
@@ -341,7 +365,8 @@ fn run_reply(
         let held = mem::take(&mut reply.actions);
         settle(state, topic, held, Err(REPEATED));
     }
-    let (mut effects, waiting, held) = run_actions(state, topic, reply.actions, answered, beside);
+    let (ran, waiting, held) = run_actions(state, topic, reply.actions, answered, beside);
+    let mut effects: Vec<Effect> = acted.flatten().into_iter().chain(ran).collect();
     if !waiting.is_empty() {
         state.topic_mut(topic).phase = Phase::UsingTools {
             waiting,
@@ -358,7 +383,10 @@ fn run_reply(
     } else if let Some(text) = reply
         .unsent
         .filter(|unsent| {
-            !reminded && worth_asking(topic, &state.topic_mut(topic).conversation, unsent)
+            let ts = state.topic_mut(topic);
+            !reminded
+                && !(unsent.ended && ts.looking())
+                && worth_asking(topic, &ts.conversation, unsent)
         })
         .map(|unsent| unsent.text)
     {
@@ -371,6 +399,8 @@ fn run_reply(
             *reminded = true;
         }
         effects.extend(called);
+    } else if state.topic_mut(topic).looking() {
+        effects.extend(nothing_came_of_it(state));
     } else {
         state.topic_mut(topic).phase = Phase::Idle;
         effects.extend(summarize(state, topic, Reason::Full));
@@ -636,6 +666,9 @@ fn on_tool_done(
     let Some(topic) = state.tools.remove(&run) else {
         return Vec::new();
     };
+    if let Some(call) = state.topic_mut(&topic).running_beside.remove(&run) {
+        return on_ended_beside(state, &topic, call, result, asked_owner);
+    }
     let failed = result.is_err();
     let done = {
         let ts = state.topic_mut(&topic);
@@ -706,13 +739,17 @@ fn on_returned_late(
     }) {
         return None;
     }
+    let mut effects = match topic {
+        None => give_up_looking(state),
+        Some(_) => Vec::new(),
+    };
     let ts = state.topic_mut(topic);
     ts.awaited.remove(&call);
     ts.conversation.push(Entry::ToolReturned { call, result });
     if !record {
         ts.flushed = ts.conversation.len();
     }
-    let mut effects = await_ends(state, topic);
+    effects.extend(await_ends(state, topic));
     effects.extend(absorb(state, topic, Arrival::Joins));
     Some(effects)
 }
@@ -806,11 +843,11 @@ fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
     if state.stopping {
         return Vec::new();
     }
+    let mut effects = give_up_looking(state);
     state.stopping = true;
     let topics: Vec<Option<String>> = state.topics.keys().cloned().collect();
-    let mut effects = Vec::new();
     for topic in topics {
-        let waiting = match mem::replace(&mut state.topic_mut(&topic).phase, Phase::Idle) {
+        let mut waiting = match mem::replace(&mut state.topic_mut(&topic).phase, Phase::Idle) {
             Phase::Idle | Phase::Replied { .. } => HashMap::new(),
             Phase::Thinking { call, .. } => {
                 state.calls.remove(&call);
@@ -826,7 +863,9 @@ fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
                 continue;
             }
         };
-        state.topic_mut(&topic).phase = Phase::Stopping { waiting };
+        let ts = state.topic_mut(&topic);
+        waiting.extend(mem::take(&mut ts.running_beside));
+        ts.phase = Phase::Stopping { waiting };
     }
     effects.push(stop(state));
     effects
@@ -974,7 +1013,7 @@ fn say(state: &mut AgentState, topic: &Option<String>, words: Words, effects: &m
                     detail: String::from(RETOLD),
                 })
         }
-        Some(to) if to.channel == app || to.channel.as_str() == TOPIC => {
+        Some(to) if to.channel == app || [TOPIC, CHECK_IN].contains(&to.channel.as_str()) => {
             effects.push(Effect::Deliver {
                 topic: topic.clone(),
                 thread,
@@ -1054,7 +1093,9 @@ fn call(state: &mut AgentState, topic: &Option<String>, gather: Option<GatherId>
     }
     let call = state.ids.next_call();
     state.calls.insert(call, topic.clone());
+    let room = state.room;
     let ts = state.topic_mut(topic);
+    let unasked = ts.unasked_since();
     ts.phase = Phase::Thinking {
         call,
         after: AfterReply::Finish,
@@ -1065,17 +1106,29 @@ fn call(state: &mut AgentState, topic: &Option<String>, gather: Option<GatherId>
     effects.push(Effect::CallModel {
         topic: topic.clone(),
         call,
-        conversation: ts.conversation.clone(),
+        conversation: match unasked {
+            Some(since) => lately(&ts.conversation, since, room.at_most(Room::UNASKED)),
+            None => ts.conversation.clone(),
+        },
         gather,
+        apart: unasked.is_some(),
     });
     effects
 }
 
+mod check_in;
 mod deliveries;
 mod left;
 mod retold;
 mod sub_sessions;
 
+use check_in::give_up_looking;
+use check_in::give_way;
+use check_in::nothing_came_of_it;
+use check_in::now_acting;
+use check_in::on_check_in;
+use check_in::on_ended_beside;
+use check_in::settled;
 use deliveries::Delivered;
 use deliveries::on_channel_ended;
 use deliveries::on_delivery_done;

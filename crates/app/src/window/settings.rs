@@ -202,6 +202,7 @@ pub(crate) struct SettingsView {
     asking: Option<Task<()>>,
     list: picker::List,
     zone: Option<String>,
+    checks_in: bool,
     usage_span: Span,
     usage: usage::Shown,
     search: Entity<TextInput>,
@@ -332,7 +333,9 @@ impl SettingsView {
             let settings = settings.clone();
             cx.new(|cx| PcsView::new(home, settings, cx))
         };
-        let zone = Routines::of(&home).zone_name().ok().flatten();
+        let routines = Routines::of(&home);
+        let zone = routines.zone_name().ok().flatten();
+        let checks_in = routines.checks_in().unwrap_or(true);
         let search = cx.new(|cx| TextInput::new(words().settings.search, cx));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         let connector_search = cx.new(|cx| TextInput::new(words().settings.connector_search, cx));
@@ -607,6 +610,7 @@ impl SettingsView {
             asking: None,
             list: picker::LIST,
             zone,
+            checks_in,
             usage_span: Span::default(),
             usage: usage::Shown::default(),
             search,
@@ -743,7 +747,9 @@ impl SettingsView {
             self.reload_apps();
         }
         if section == Section::General {
-            self.zone = Routines::of(&self.home).zone_name().ok().flatten();
+            let routines = Routines::of(&self.home);
+            self.zone = routines.zone_name().ok().flatten();
+            self.checks_in = routines.checks_in().unwrap_or(self.checks_in);
             self.starts_at_login = PcStore::new(&self.home)
                 .starts_at_login()
                 .unwrap_or(self.starts_at_login);

@@ -148,6 +148,7 @@ impl SettingsView {
                     Part::Look => self.look_card(theme, window, cx).into_any_element(),
                     Part::Language => self.language_card(theme, window, cx).into_any_element(),
                     Part::Zone => self.zone_card(theme, window, cx).into_any_element(),
+                    Part::ChecksIn => self.checks_in_card(theme, cx).into_any_element(),
                     Part::Browser => self.browser_card(theme, window, cx).into_any_element(),
                     Part::Login => self.login_card(theme, cx).into_any_element(),
                     Part::Commands => self.commands_card(theme, cx).into_any_element(),

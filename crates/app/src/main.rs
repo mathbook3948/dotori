@@ -31,6 +31,7 @@ mod browsers;
 mod channel_slots;
 mod channel_states;
 mod character;
+mod check_in;
 mod check_tools;
 mod confirm;
 mod connector_add;

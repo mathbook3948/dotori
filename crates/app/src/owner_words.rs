@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::record::sqlite::Past;
+use dotori_core::message::CHECK_IN;
 use dotori_core::message::Role;
 use dotori_mcp::intranet::OwnerNamed;
 
@@ -13,7 +14,7 @@ use crate::greeting::GREETING;
 use crate::routines::ROUTINE;
 use crate::topics::TOPIC;
 
-const NOT_THE_OWNER: [&str; 4] = [DECISION, GREETING, ROUTINE, TOPIC];
+const NOT_THE_OWNER: [&str; 5] = [DECISION, GREETING, ROUTINE, CHECK_IN, TOPIC];
 
 /// What the owner wrote, in the record kept in one folder. A host counts as named when it stands
 /// as an address and not as a part of a longer one. A name of one word, such as `wiki`, may be

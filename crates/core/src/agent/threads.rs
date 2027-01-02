@@ -22,6 +22,13 @@ impl Threads {
         thread
     }
 
+    /// Forgets the addresses heard from after the first `count`.
+    pub(crate) fn keep(&mut self, count: usize) {
+        for address in self.addresses.drain(count.min(self.addresses.len())..) {
+            self.refs.remove(&address);
+        }
+    }
+
     /// Every address heard from, in the order of their handles.
     pub(crate) fn addresses(&self) -> &[Address] {
         &self.addresses

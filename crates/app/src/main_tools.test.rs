@@ -2631,6 +2631,15 @@ fn the_owners_own_words_go_along_with_what_is_passed_on() {
     ];
     assert_eq!(ids(&talk), ["m2", "m4", "m5"]);
 
+    let unasked = [
+        said("m9", Role::Owner),
+        said_on(dotori_core::message::CHECK_IN, "c", Role::CheckIn),
+    ];
+    assert!(
+        ids(&unasked).is_empty(),
+        "the owner asked for nothing there"
+    );
+
     let words = owner_said(&talk);
     let relayed = [
         said("m9", Role::Owner),

@@ -249,6 +249,10 @@ impl Toolbox for WithDesktop {
         self.rest.waits_for_owner(call)
     }
 
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        only_reads(&call.name) || self.rest.only_reads(call)
+    }
+
     fn holds_words(&self, call: &ToolCall) -> bool {
         self.waits_for_owner(call) || self.rest.holds_words(call)
     }

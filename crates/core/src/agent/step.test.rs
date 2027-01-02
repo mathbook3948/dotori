@@ -257,6 +257,7 @@ impl Harness {
             Beside {
                 holds_from: Some(0),
                 card_at: None,
+                ..Beside::default()
             },
         );
     }
@@ -1389,6 +1390,7 @@ fn words_before_a_card_go_out_ahead_of_it_and_those_after_it_are_held() {
         Beside {
             holds_from: Some(1),
             card_at: Some(1),
+            ..Beside::default()
         },
     );
 
@@ -4023,4 +4025,288 @@ fn a_model_whose_calls_are_always_turned_down_is_stopped() {
         assert!(replies < 50, "it goes on for ever");
     }
     assert_eq!(replies, MOST_TIMES_GOING_ON + 1);
+}
+
+impl Harness {
+    fn looks(&mut self) {
+        let incoming = self.incoming("owner", "check_in", LOOK);
+        self.feed(Event::CheckIn {
+            channel: channel_id(CHECK_IN),
+            incoming,
+            at: SystemTime::UNIX_EPOCH,
+            host: None,
+            ack: 7,
+        });
+    }
+
+    fn look_answers(&mut self, actions: Vec<Action>) {
+        let beside = Beside::of(&actions, &Cards);
+        self.model_answers_beside(actions, beside);
+    }
+
+    fn told_looked(&self) -> Option<bool> {
+        self.effects.iter().find_map(|effect| match effect {
+            Effect::Acknowledge(7, looked) => Some(*looked),
+            _ => None,
+        })
+    }
+
+    fn main(&self) -> &TopicState {
+        self.state.topic(&None).expect("default")
+    }
+
+    fn says_hello_and_is_answered(&mut self) {
+        self.owner_says("hello");
+        let thread = self.thread_of("hello");
+        self.model_answers(vec![say(thread, "hi")]);
+    }
+}
+
+const LOOK: &str = "look for something to bring up";
+
+fn channel_id(raw: &str) -> ChannelId {
+    ChannelId::parse(raw).expect("valid")
+}
+
+#[test]
+fn a_look_that_ends_without_a_word_leaves_nothing_behind() {
+    let mut h = Harness::new();
+    h.says_hello_and_is_answered();
+    let (before, threads) = (
+        h.main().conversation.clone(),
+        h.main().threads.addresses().len(),
+    );
+
+    h.looks();
+    assert!(!h.main().working(), "the owner is not told it thinks");
+    assert!(h.shown().is_empty());
+    h.look_answers(vec![use_named("t1", "search_memory")]);
+    assert_eq!(h.told_looked(), None);
+    h.tool_returns(Ok(String::from("nothing")));
+    assert_eq!(h.main().lasting(), before.len());
+    h.model_ends_beside("Nothing to bring up.");
+
+    assert_eq!(h.told_looked(), Some(true));
+    assert_eq!(h.main().conversation, before);
+    assert_eq!(h.main().threads.addresses().len(), threads);
+    assert!(h.model_calls().is_empty());
+}
+
+#[test]
+fn a_look_that_speaks_is_kept_like_any_turn() {
+    let mut h = Harness::new();
+    h.says_hello_and_is_answered();
+    h.looks();
+    let thread = h.thread_of(LOOK);
+    h.look_answers(vec![say(
+        thread,
+        "The trip and the exam are on the same day.",
+    )]);
+
+    assert_eq!(h.told_looked(), Some(true));
+    assert_eq!(h.deliveries().len(), 1);
+    assert_eq!(h.main().lasting(), h.main().conversation.len());
+    assert!(h.main().check_in.is_none());
+}
+
+#[test]
+fn a_look_waits_while_anything_is_under_way() {
+    let mut h = Harness::new();
+    h.owner_types("hello");
+    let call = h.call_in_flight();
+    h.looks();
+    assert_eq!(h.told_looked(), Some(false));
+    assert_eq!(h.call_in_flight(), call);
+    assert_eq!(h.main().conversation.len(), 1);
+
+    let mut h = Harness::new();
+    let mut incoming = h.incoming("topic", "owner", "in a channel");
+    incoming.topic = Some(String::from("dev"));
+    h.feed(Event::Received {
+        channel: app(),
+        incoming,
+        at: SystemTime::UNIX_EPOCH,
+        host: None,
+    });
+    h.looks();
+    assert_eq!(h.told_looked(), Some(false));
+}
+
+#[test]
+fn the_owner_speaking_gives_up_a_look_that_did_nothing_yet() {
+    for reading in [false, true] {
+        let mut h = Harness::new();
+        h.looks();
+        let look = h.call_in_flight();
+        if reading {
+            h.look_answers(vec![use_named("t1", "search_memory")]);
+        }
+        let run = reading.then(|| h.running_tool());
+        h.owner_types("what time is it");
+
+        assert_eq!(h.told_looked(), Some(false));
+        assert_eq!(h.cancelled().contains(&look), !reading);
+        let asked = h.the_model_call();
+        assert_eq!(asked.len(), 1, "only the owner's words are answered");
+        assert!(matches!(&asked[0], Entry::Heard { message, .. }
+            if message.content.as_str() == "what time is it"));
+        if let Some(run) = run {
+            h.feed(Event::ToolDone {
+                run,
+                result: Ok(ToolOutput::from("late")),
+                asked_owner: false,
+            });
+            assert!(h.effects.is_empty());
+            assert_eq!(h.main().conversation.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn the_owner_speaking_in_a_channel_gives_up_a_look_too() {
+    let mut h = Harness::new();
+    h.looks();
+    let mut incoming = h.incoming("topic", "owner", "in a channel");
+    incoming.topic = Some(String::from("dev"));
+    h.feed(Event::Received {
+        channel: app(),
+        incoming,
+        at: SystemTime::UNIX_EPOCH,
+        host: None,
+    });
+    assert_eq!(h.told_looked(), Some(false));
+    assert!(h.main().conversation.is_empty());
+    assert!(matches!(h.main().phase, Phase::Idle));
+}
+
+#[test]
+fn the_owner_is_answered_while_a_call_of_a_look_still_runs_and_its_result_is_not_lost() {
+    let mut h = Harness::new();
+    h.looks();
+    h.look_answers(vec![use_named("t1", "run_shell")]);
+    assert_eq!(h.told_looked(), Some(true));
+    let run = h.running_tool();
+
+    h.owner_types("what time is it");
+    let asked = h.the_model_call();
+    assert_eq!(
+        errors(asked),
+        [(
+            "t1",
+            "the owner wrote while this call ran, and it still runs."
+        )]
+    );
+    assert!(matches!(asked.last(), Some(Entry::Heard { message, .. })
+        if message.content.as_str() == "what time is it"));
+    h.gather_fires();
+    let thread = h.thread_of("what time is it");
+    h.model_answers(vec![say(thread, "Three.")]);
+
+    h.feed(Event::ToolDone {
+        run,
+        result: Ok(ToolOutput::from("done")),
+        asked_owner: false,
+    });
+    assert!(
+        matches!(h.the_model_call().last(), Some(Entry::ToolReturned { call, result: Ok(output) })
+        if call.as_str() == "t1" && output.text == "done")
+    );
+}
+
+#[test]
+fn a_call_that_ran_beside_the_owners_answer_is_recorded_when_dotori_stops() {
+    let mut h = Harness::new();
+    h.looks();
+    h.look_answers(vec![use_named("t1", "run_shell")]);
+    let run = h.running_tool();
+    h.owner_types("what time is it");
+    let restarted = h.restarted();
+    assert_eq!(
+        errors(&restarted.main().conversation).last(),
+        Some(&("t1", CUT_OFF_CALL))
+    );
+
+    h.shut_down();
+    h.feed(Event::ToolDone {
+        run,
+        result: Ok(ToolOutput::from("done")),
+        asked_owner: false,
+    });
+    assert!(
+        matches!(h.main().conversation.last(), Some(Entry::ToolReturned { result: Ok(output), .. })
+        if output.text == "done")
+    );
+}
+
+#[test]
+fn a_job_a_look_handed_off_is_told_of_when_it_ends_after_the_owner_spoke() {
+    let mut h = Harness::new();
+    h.looks();
+    h.look_answers(vec![Action::Delegate(SubSessionSpec {
+        brief: String::from("compare the two trains"),
+        ..SubSessionSpec::default()
+    })]);
+    let job = h
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::SpawnSubSession { sub_session, .. } => Some(*sub_session),
+            _ => None,
+        })
+        .expect("handed off");
+    h.says_hello_and_is_answered();
+    h.sub_session_finishes(job);
+    assert!(matches!(
+        h.the_model_call().last(),
+        Some(Entry::SubSessionReturned { .. })
+    ));
+}
+
+#[test]
+fn a_look_whose_model_fails_says_nothing_of_it() {
+    let mut h = Harness::new();
+    h.looks();
+    let call = h.call_in_flight();
+    h.answer(call, Err(ModelError::other("no network")));
+    assert_eq!(h.told_looked(), Some(false));
+    assert!(h.main().conversation.is_empty());
+    assert_eq!(h.effects.len(), 1);
+}
+
+#[test]
+fn stopping_gives_up_a_look_that_did_nothing_yet() {
+    let mut h = Harness::new();
+    h.looks();
+    h.shut_down();
+    assert_eq!(h.told_looked(), Some(false));
+    assert!(h.main().conversation.is_empty());
+}
+
+#[test]
+fn a_look_reads_what_was_said_lately_and_only_the_start_of_what_tools_gave() {
+    let mut h = Harness::new();
+    h.owner_says("read the report");
+    h.model_answers(vec![use_tool("big")]);
+    h.tool_returns(Ok("word ".repeat(50_000)));
+    let thread = h.thread_of("read the report");
+    h.model_answers(vec![say(thread, "It is about trains.")]);
+    h.looks();
+
+    let asked = h.the_model_call();
+    assert!(
+        asked
+            .iter()
+            .any(|entry| matches!(entry, Entry::Heard { message, .. }
+        if message.content.as_str() == "read the report"))
+    );
+    assert!(asked.iter().any(
+        |entry| matches!(entry, Entry::ToolReturned { result: Ok(output), .. }
+            if output.text.chars().count() == 301)
+    ));
+    assert_eq!(h.main().conversation.len() - 1, h.main().lasting());
+
+    let mut h = Harness::new();
+    h.long_talk(2);
+    h.looks();
+    assert!(h.the_model_call().len() < h.main().conversation.len());
 }

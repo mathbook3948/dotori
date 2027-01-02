@@ -11,6 +11,7 @@ use std::time::Duration;
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::card::Cards;
+use dotori_core::message::CHECK_IN;
 use dotori_core::message::Place;
 use dotori_link::room::RoomName;
 use dotori_link::window::ToWindow;
@@ -98,7 +99,7 @@ fn traffic(line: &str) -> Option<Key> {
 }
 
 fn named(channel: &str) -> bool {
-    channel != DECISION && channel != ROUTINE && channel != crate::topics::TOPIC
+    ![DECISION, ROUTINE, CHECK_IN, crate::topics::TOPIC].contains(&channel)
 }
 
 #[cfg(test)]

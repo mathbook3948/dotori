@@ -35,6 +35,7 @@ pub(crate) enum Effect {
         call: CallId,
         conversation: Vec<Entry>,
         gather: Option<GatherId>,
+        apart: bool,
     },
     CancelModel(CallId),
     /// The shell waits, then sends `Event::Gathered` with the same id. It comes before the call
