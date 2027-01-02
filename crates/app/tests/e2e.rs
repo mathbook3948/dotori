@@ -1581,9 +1581,7 @@ async fn a_long_command_ends_with_dotori_and_the_next_start_tells_so() {
     running.daemon = impatient_daemon(&home);
 
     Window::open(&home).await.reply(model::STOPPED_UNDER).await;
-    std::fs::write(&ends, "").expect("written");
-    time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(times(&ran), 1, "the command went on without dotori");
+    stopped_before_its_end(&ran, &ends).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1641,9 +1639,15 @@ async fn a_pc_that_quits_stops_what_it_left_running_and_the_next_pc_hears_so_whi
 
     pcs.there.reply(model::STOPPED_UNDER).await;
     assert_eq!(told_it_quit(&pcs.later.home), 1);
-    std::fs::write(&pcs.ends, "").expect("written");
-    time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(times(&pcs.ran), 1, "the command went on without dotori");
+    stopped_before_its_end(&pcs.ran, &pcs.ends).await;
+}
+
+/// Fails when the command of [`until_told`] is still there to see `ends`, which it looks for once
+/// a second on Windows.
+async fn stopped_before_its_end(ran: &Path, ends: &Path) {
+    std::fs::write(ends, "").expect("written");
+    time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(times(ran), 1, "the command went on without dotori");
 }
 
 fn told_it_quit(home: &Path) -> usize {
