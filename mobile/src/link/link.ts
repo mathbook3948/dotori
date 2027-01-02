@@ -60,6 +60,24 @@ export type Line = {
   readonly from?: From;
 };
 
+export function retold(line: Line, to: Partial<Omit<Line, "blocks">>): Line {
+  const { id, speaker, origin, text, files, at, quote, from } = line;
+  return {
+    id,
+    speaker,
+    origin,
+    text,
+    files,
+    at,
+    quote,
+    ...(from === undefined ? {} : { from }),
+    ...to,
+    get blocks() {
+      return line.blocks;
+    },
+  };
+}
+
 export type From = { readonly topic: string; readonly name: string };
 
 export type SentFile = { readonly id: string; readonly name: string };

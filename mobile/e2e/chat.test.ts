@@ -1959,7 +1959,9 @@ async function filmed(page: Page): Promise<void> {
     const frames: Frame[] = [];
     Reflect.set(window, "frames_", frames);
     function look() {
-      const list = document.querySelector('[data-testid="lines"]');
+      const list = document.querySelector(
+        '[data-testid="talk"] [data-testid="lines"]',
+      );
       if (list instanceof HTMLElement) {
         const said = list.querySelectorAll('[data-testid="line"]');
         const lines = said.length;
@@ -2152,6 +2154,26 @@ test("another channel takes the place of the one shown in one step, with its nam
   ]);
 }, 20_000);
 
+test("a channel come back to is the one left, not drawn again", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?channels=60&backlog=300", {
+    scheme: "light",
+    scale: 1,
+  });
+  const last = page.getByTestId("talk").getByTestId("line").last();
+  await last.waitFor();
+  const drawn = await last.elementHandle();
+  await toTopic(page, "topic-row-work");
+  expect(await drawn?.isVisible()).toBe(false);
+  await toTopic(page, "topic-default");
+  expect(await drawn?.isVisible()).toBe(true);
+  expect(await inView(page, last)).toBe(true);
+  await say(page, "돌아왔어");
+  expect(await inView(page, saying(page, "돌아왔어"))).toBe(true);
+}, 20_000);
+
 test("a phone that starts again shows what it kept until the PC's newer lines come", async () => {
   if (web === null) {
     throw new Error("the web build did not start");
@@ -2319,10 +2341,16 @@ test("a quote leads back to a line that is not loaded yet, in Safari too", async
   const y = (bubble?.y ?? 0) + (bubble?.height ?? 0) / 2;
   await slide(page, { x: (bubble?.x ?? 0) + 40, y }, -FULL_PULL);
   await say(page, "answer");
+  await page.getByTestId("lines").evaluate((list) => {
+    list.scrollTop = 0;
+  });
+  await page.getByTestId("to-latest").click({ trial: true });
   await toTopic(page, "topic-row-work");
   await toTopic(page, "topic-default");
   expect(await quoted.count()).toBe(0);
-  await saying(page, "answer").getByTestId("quote").click();
+  const answer = saying(page, "answer").filter({ visible: true });
+  expect(await inView(page, answer)).toBe(true);
+  await answer.getByTestId("quote").click();
   expect(await soon(() => inView(page, quoted))).toBe(true);
   await Bun.sleep(500);
   expect(await inView(page, quoted)).toBe(true);

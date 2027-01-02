@@ -57,6 +57,7 @@ import {
   setScriptConnectorAskLine,
   removeScriptConnectorLine,
   type RustCalls,
+  recalledFrom,
 } from "./rust";
 import { memoryDrawer } from "./shelf";
 import { DEVICE, memoryVault, PC, SHELF, type Vault } from "./vault";
@@ -2782,4 +2783,23 @@ test("what came of a card reaches the talk worded, and an unworded one stays a t
     kind: "outcome",
     outcome: { said: "연결했어요", under: "", card: 5, connector: true },
   });
+});
+
+test("words are read only once a line or a card that shows them is drawn", () => {
+  const drawn: string[] = [];
+  const events = recalledFrom(
+    [
+      JSON.stringify({ kind: "reply", text: "hi", at: 1 }),
+      JSON.stringify({ kind: "ran", id: 1, face: { body: "done" } }),
+    ],
+    (text) => {
+      drawn.push(text);
+      return plainBlocks(text);
+    },
+  );
+  expect(drawn).toEqual([]);
+  const [, said, ran] = events;
+  expect(said?.kind === "line" && said.line.blocks).toEqual(plainBlocks("hi"));
+  expect(ran?.kind === "ran" && ran.came?.body).toEqual(plainBlocks("done"));
+  expect(drawn).toEqual(["hi", "done"]);
 });

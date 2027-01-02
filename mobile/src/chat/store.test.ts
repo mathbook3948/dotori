@@ -1733,3 +1733,125 @@ test("what came of a card stands where it was told, in place of the card", () =>
   expect(waitsOnOwner).toBe(false);
   unsubscribe();
 });
+
+function listed(...ids: readonly string[]): LinkEvent {
+  return {
+    kind: "topics",
+    list: ids.map((id) => ({
+      id,
+      name: id,
+      preview: null,
+      lastAt: null,
+      unread: false,
+      instructions: "",
+    })),
+    defaultUnread: false,
+  };
+}
+
+function keepingStore(link: Link, keeps = 2): ChatStore {
+  const store = chatStore(link, undefined, undefined, null, () => {}, 0, keeps);
+  store.subscribe(() => {});
+  return store;
+}
+
+function visit(
+  store: ChatStore,
+  replays: ReturnType<typeof keepingLink>["replays"],
+  topic: string | null,
+  ...ids: readonly string[]
+) {
+  store.openTopic(topic);
+  replays(topic, [listed("work", "home", "trip"), ...lineEvents(...ids)]);
+  store.arrived(store.snapshot().id);
+}
+
+test("a channel left a moment ago comes back as it was drawn, with nothing to place again", () => {
+  const { link, replays, openedTopics } = keepingLink(new Map());
+  const store = keepingStore(link);
+  visit(store, replays, null, "1", "2");
+  const first = store.snapshot();
+  visit(store, replays, "work", "3");
+  expect(store.snapshot().kept.map((talk) => talk.id)).toEqual([first.id]);
+
+  store.openTopic(null);
+  const back = store.snapshot();
+  expect(back.leaving).toBeNull();
+  expect(back.id).toBe(first.id);
+  expect(back.items).toBe(first.items);
+  expect(openedTopics).toEqual(["work", null]);
+
+  replays(null, [listed("work", "home", "trip"), ...lineEvents("1", "2")]);
+  expect(store.snapshot().items).toBe(first.items);
+  expect(store.snapshot().days).toBe(first.days);
+  expect(store.snapshot().record).toBe(first.record);
+
+  replays(null, [listed("work", "home", "trip"), ...lineEvents("1", "2", "4")]);
+  const grown = store.snapshot();
+  expect(grown.id).toBe(first.id);
+  expect(grown.record).not.toBe(first.record);
+  expect(grown.items.map((item) => item.id)).toEqual(["1", "2", "4"]);
+  expect(grown.items[0]).toBe(first.items[0]);
+});
+
+test("words still coming for the channel just left do not join the one come back to", () => {
+  const { link, send, replays } = keepingLink(new Map());
+  const store = keepingStore(link);
+  visit(store, replays, null, "1");
+  visit(store, replays, "work", "2");
+  store.openTopic(null);
+  send({ kind: "line", line: line("3", "owner", "late") });
+  expect(shown(store).items).toEqual(["1"]);
+});
+
+test("a card answered elsewhere while its channel was away shows its answer on return", () => {
+  const { link, replays } = keepingLink(new Map());
+  const store = keepingStore(link);
+  const topics = listed("work");
+  replays(null, [topics, { kind: "ask", ask: ask(1) }]);
+  store.arrived(store.snapshot().id);
+  visit(store, replays, "work", "2");
+  store.openTopic(null);
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+  replays(null, [
+    topics,
+    { kind: "ask", ask: ask(1) },
+    { kind: "decided", id: 1, ok: true },
+  ]);
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+  const [item] = store.snapshot().items;
+  expect(item?.kind === "card" && item.card).toMatchObject({
+    answer: "allowed",
+  });
+});
+
+test("only the last few channels stay drawn, and none that was scrolled up or taken away", () => {
+  const { link, send, replays } = keepingLink(new Map());
+  const store = keepingStore(link);
+  const kept = () => store.snapshot().kept.map((talk) => talk.topic);
+  visit(store, replays, null, "1");
+  visit(store, replays, "work", "2");
+  visit(store, replays, "home", "3");
+  visit(store, replays, "trip", "4");
+  expect(kept()).toEqual(["home", "work"]);
+
+  store.stray(store.snapshot().id, true);
+  visit(store, replays, "home", "3");
+  expect(kept()).toEqual(["work"]);
+
+  send(listed("home"));
+  expect(kept()).toEqual([]);
+});
+
+test("a conversation of another PC is not kept behind the new one", () => {
+  const { link, send, replays } = keepingLink(new Map());
+  const store = keepingStore(link);
+  visit(store, replays, null, "1");
+  visit(store, replays, "work", "2");
+  send({ kind: "recalling" });
+  send(listed());
+  send({ kind: "recalled" });
+  store.arrived(store.snapshot().id);
+  expect(store.snapshot().items).toEqual([]);
+  expect(store.snapshot().kept).toEqual([]);
+});

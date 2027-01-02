@@ -347,6 +347,17 @@ test("a code that joins keeps the PC and opens it", async () => {
   });
 });
 
+test("joining another PC clears what the PC before it said", async () => {
+  const fake = testPairing({ ...PC, key: "another" });
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  const heard: LinkEvent[] = [];
+  store.link.open((event) => heard.push(event));
+  expect(await store.join("code")).toBe(true);
+  expect(heard).toEqual([{ kind: "closed" }, ...UNKEPT, { kind: "again" }]);
+});
+
 test("a code that fails says why and leaves the phone as it was", async () => {
   const store = connectionStore(
     testPairing(null, { kind: "failed", why: "unreadable" }).pairing,

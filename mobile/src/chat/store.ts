@@ -2,6 +2,7 @@ import { inOrder } from "../arranging/order";
 import type { Back } from "../back/store";
 import {
   CARRIED_MOST,
+  retold,
   type Ask,
   type Came,
   type Failure,
@@ -21,6 +22,7 @@ import {
 import { daysOf } from "./days";
 import { SHOWN_FIRST } from "./follow";
 import { going } from "./jobs";
+import { sameOr, shared } from "./shared";
 import { quoteOf } from "./quote";
 import { tokens } from "../theme.gen";
 
@@ -259,9 +261,15 @@ export type Talk = {
   readonly working: boolean;
 };
 
+export type Placed = Talk & {
+  readonly cards: readonly Card[];
+  readonly waitedFrom: number;
+};
+
 export type Chat = {
   readonly id: string;
-  readonly leaving: Talk | null;
+  readonly leaving: Placed | null;
+  readonly kept: readonly Placed[];
   readonly lines: readonly Line[];
   readonly replying: Line | null;
   readonly held: Held | null;
@@ -338,6 +346,7 @@ export type ChatStore = {
   readonly stopJob: (id: string) => void;
   readonly openTopic: (topic: string | null) => boolean;
   readonly arrived: (id: string) => void;
+  readonly stray: (id: string, far: boolean) => void;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => void;
   readonly instructTopic: (
@@ -353,6 +362,7 @@ export const UNHEARD = "0";
 const EMPTY: Chat = {
   id: UNHEARD,
   leaving: null,
+  kept: [],
   lines: [],
   replying: null,
   held: null,
@@ -413,6 +423,7 @@ export function chatStore(
   back: Back | null = null,
   dismiss: () => void = () => {},
   stopFor = STOP_WAIT_MS,
+  keeps = 0,
 ): ChatStore {
   let chat = EMPTY;
   let glowing: ReturnType<typeof setTimeout> | null = null;
@@ -434,6 +445,7 @@ export function chatStore(
   let owed = 0;
   let talks = 0;
   let waitedFrom = 0;
+  const strayed = new Set<string>();
 
   function pcClock(): number {
     return now().getTime() - ahead;
@@ -474,7 +486,11 @@ export function chatStore(
       next.lines === chat.lines && next.cards === chat.cards
         ? next.items
         : itemsOf(next.lines, next.cards);
-    chat = { ...next, days, items, waitsOnOwner: waitingNow(next.cards) };
+    show({ ...next, days, items, waitsOnOwner: waitingNow(next.cards) });
+  }
+
+  function show(next: Chat) {
+    chat = next;
     keepTicking(chat);
     for (const listener of listeners) {
       listener();
@@ -487,7 +503,7 @@ export function chatStore(
       change({ ...chat, lines: [...chat.lines, line] });
       return;
     }
-    const told: Line = { ...line, speaker: "assistant", origin: null, from };
+    const told = retold(line, { speaker: "assistant", origin: null, from });
     change({ ...chat, lines: [...chat.lines, told] });
   }
 
@@ -739,6 +755,7 @@ export function chatStore(
         ...EMPTY,
         id: chat.id,
         leaving: chat.leaving,
+        kept: chat.kept,
         record: chat.record,
         replying: chat.replying,
         looked: chat.looked,
@@ -760,6 +777,7 @@ export function chatStore(
       change({
         ...chat,
         topics: event.list,
+        kept: chat.kept.filter((talk) => isListed(talk.topic, event.list)),
         defaultUnread: event.defaultUnread,
         arranges: event.arranges === true,
         instructs: event.instructs === true,
@@ -809,7 +827,55 @@ export function chatStore(
     return at >= 0 && next.length - 1 - at <= SHOWN_FIRST;
   }
 
-  function talkNow(): Talk {
+  function isListed(
+    topic: string | null,
+    topics: readonly TopicInfo[],
+  ): boolean {
+    return topic === null || topics.some((one) => one.id === topic);
+  }
+
+  function keptAfter(before: Placed, topic: string | null): readonly Placed[] {
+    const others = chat.kept.filter(
+      (talk) => talk.topic !== topic && talk.topic !== before.topic,
+    );
+    const stays =
+      before.topic !== topic &&
+      !strayed.has(before.id) &&
+      before.items.length > 0 &&
+      isListed(before.topic, chat.topics);
+    return [...(stays ? [{ ...before, working: false }] : []), ...others].slice(
+      0,
+      keeps,
+    );
+  }
+
+  function goBackTo(talk: Placed) {
+    const { id, topic, lines, cards, items, days, record } = talk;
+    const kept = keptAfter(talkNow(), topic);
+    live = false;
+    early = [];
+    shownTopic = topic;
+    waitedFrom = talk.waitedFrom;
+    show({
+      ...chat,
+      id,
+      topic,
+      lines,
+      cards,
+      items,
+      days,
+      record,
+      kept,
+      leaving: null,
+      replying: null,
+      held: null,
+      sought: null,
+      working: false,
+      waitsOnOwner: waitingNow(cards),
+    });
+  }
+
+  function talkNow(): Placed {
     return (
       chat.leaving ?? {
         id: chat.id,
@@ -819,13 +885,15 @@ export function chatStore(
         days: chat.days,
         record: chat.record,
         working: chat.working && !chat.waitsOnOwner,
+        cards: chat.cards,
+        waitedFrom,
       }
     );
   }
 
   function caughtUp() {
     const heard = early;
-    const shown = chat.items;
+    const showing = chat;
     const before = talkNow();
     early = [];
     quiet = true;
@@ -833,29 +901,49 @@ export function chatStore(
       hear(event);
     }
     quiet = false;
-    const items = itemsOf(chat.lines, chat.cards);
-    const stays = chat.topic === shownTopic;
-    const visits = talks === 0 || !stays || !carriesOn(shown, items);
-    const same =
-      !visits &&
-      items.length === shown.length &&
-      items.every((item, at) => item.id === shown[at]?.id);
-    shownTopic = chat.topic;
-    talks += visits ? 1 : 0;
-    chat = {
+    const { topic, cards } = chat;
+    const stays = topic === shownTopic;
+    const known = stays
+      ? showing
+      : chat.kept.find((talk) => talk.topic === topic);
+    const was =
+      talks > 0 &&
+      known !== undefined &&
+      carriesOn(known.items, itemsOf(chat.lines, cards))
+        ? known
+        : null;
+    const lines = shared(was?.lines ?? [], chat.lines);
+    const items = shared(was?.items ?? [], itemsOf(lines, cards));
+    shownTopic = topic;
+    talks += was === null ? 1 : 0;
+    show({
       ...chat,
-      id: String(talks),
-      leaving: visits ? before : chat.leaving,
+      ...(was === null
+        ? { id: String(talks), leaving: before }
+        : stays
+          ? {}
+          : { id: was.id, leaving: null }),
+      kept:
+        was === null || stays
+          ? chat.kept.filter((talk) => talk.topic !== topic)
+          : keptAfter(before, topic),
       replying: stays ? chat.replying : null,
-      days: daysOf(chat.lines, now()),
+      lines,
+      days: sameOr(was?.days, daysOf(lines, now())),
       items,
-      waitsOnOwner: waitingNow(chat.cards),
-      record: same ? chat.record : chat.record + 1,
-    };
-    keepTicking(chat);
-    for (const listener of listeners) {
-      listener();
-    }
+      waitsOnOwner: waitingNow(cards),
+      record: was === null ? chat.record + 1 : recordAfter(was, items),
+    });
+  }
+
+  function recordAfter(
+    was: Pick<Chat, "items" | "record">,
+    items: readonly Item[],
+  ): number {
+    const same =
+      items.length === was.items.length &&
+      items.every((item, at) => item.id === was.items[at]?.id);
+    return same ? was.record : Math.max(was.record, chat.record) + 1;
   }
 
   function toldTopic(): string | null {
@@ -1035,7 +1123,11 @@ export function chatStore(
       }
       const before = aim;
       aim = { topic };
-      const recalled = link.recall(topic);
+      const back = chat.kept.find((talk) => talk.topic === topic);
+      if (back !== undefined) {
+        goBackTo(back);
+      }
+      const recalled = back !== undefined || link.recall(topic);
       if (link.openTopic(topic)) {
         owed += 1;
         return true;
@@ -1045,7 +1137,18 @@ export function chatStore(
     },
     arrived(id) {
       if (chat.leaving !== null && id === chat.id) {
-        change({ ...chat, leaving: null });
+        change({
+          ...chat,
+          kept: keptAfter(chat.leaving, chat.topic),
+          leaving: null,
+        });
+      }
+    },
+    stray(id, far) {
+      if (far) {
+        strayed.add(id);
+      } else {
+        strayed.delete(id);
       }
     },
     addTopic(name) {
