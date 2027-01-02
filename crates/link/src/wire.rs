@@ -42,6 +42,7 @@ use crate::talk::taken_away;
 use crate::talk::write_handshake;
 
 pub use crate::talk::Admit;
+pub use crate::talk::Generation;
 pub use crate::talk::Hello;
 pub use crate::talk::LINK;
 pub use crate::talk::PROLOGUE;

@@ -64,6 +64,7 @@ async fn the_main_pc_refreshes_logins_only_while_no_older_pc_does() {
         name: String::from("new"),
         address: None,
         window: false,
+        generation: None,
     };
     let address = old.hub.listening().expect("listening").to_string();
     join(

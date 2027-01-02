@@ -2,6 +2,8 @@
 //! The daemon waits until first run is done or this PC joined another, and the onboarding window
 //! opens again at the step the owner had not finished.
 
+use dotori_link::wire::Generation;
+
 use crate::pc_store::PcStore;
 
 /// A screen of the onboarding window, in the order the owner walks them.
@@ -65,8 +67,10 @@ pub(crate) enum FirstRun {
     Done,
 }
 
-const DONE: &str = "done";
-const JOINED: &str = "joined";
+/// The word kept once first run is done.
+pub(crate) const DONE: &str = "done";
+/// The word kept once this PC joined another.
+pub(crate) const JOINED: &str = "joined";
 
 /// What `store` keeps. A state that cannot be read or makes no sense starts over at the greeting.
 pub(crate) fn read(store: &PcStore) -> FirstRun {
@@ -112,6 +116,16 @@ pub(crate) fn write(store: &PcStore, state: FirstRun) -> Result<(), String> {
         FirstRun::Done => DONE,
     };
     store.set_first_run(text)
+}
+
+/// Keeps that this PC, which set its data aside at `now_ms`, starts over with data of
+/// `generation` as a PC that just joined the others does.
+pub(crate) fn start_over(
+    store: &PcStore,
+    generation: &Generation,
+    now_ms: i64,
+) -> Result<(), String> {
+    store.begin_refill(generation, JOINED, now_ms)
 }
 
 /// Keeps that `dotori join` made this PC a server that joined another PC.

@@ -12,6 +12,7 @@ use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::message::Audience;
+use dotori_core::message::CHECK_IN;
 use dotori_core::message::Message;
 use dotori_core::message::Role;
 use dotori_core::message::Speaker;
@@ -330,6 +331,9 @@ fn spoken(message: &Message) -> Option<Value> {
         let mut line = json!({ "from": "topic", "topic": label, "said": cut(text, SAID_EACH) });
         name_files(&mut line, message);
         return Some(line);
+    }
+    if channel(message) == CHECK_IN {
+        return Some(json!({ "from": "check-in" }));
     }
     if message.sender.role != Role::Owner {
         return Some(json!({ "from": "someone_else" }));

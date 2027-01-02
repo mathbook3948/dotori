@@ -48,6 +48,19 @@ impl Start {
     }
 }
 
+/// Which data a PC holds. Every restore of a backup makes a new one, and PCs that hold different
+/// ones exchange nothing: the PC of the earlier one starts over from the others. A later one
+/// orders after an earlier one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Generation {
+    /// How many restores led to this data.
+    pub count: u64,
+    /// When the last of them was, in milliseconds since the Unix epoch.
+    pub at_ms: i64,
+    /// Tells apart two restores made at once on PCs that did not reach each other.
+    pub id: String,
+}
+
 /// What each PC says about itself when a line opens.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -60,6 +73,10 @@ pub struct Hello {
     /// of that PC's windows and takes no part in what the PCs share among themselves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub window: bool,
+    /// The generation of the data the PC holds. A window holds none, and a dotori from before
+    /// generations says nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<Generation>,
 }
 
 impl Hello {
@@ -67,6 +84,7 @@ impl Hello {
     pub(crate) fn as_window(&self) -> Self {
         Self {
             window: true,
+            generation: None,
             ..self.clone()
         }
     }

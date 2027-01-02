@@ -268,7 +268,7 @@ impl Carried {
                                 carried.seen.owner_wrote(&said.text);
                             }
                         }
-                        Role::Routine => {}
+                        Role::Routine | Role::CheckIn => {}
                     }
                     if message.audience == Some(Audience::Owner) {
                         carried.shared.remove(thread);
@@ -395,7 +395,9 @@ fn opens_a_server(call: &ToolCall) -> bool {
 
 fn asked_by(message: &Message) -> Option<Asked> {
     match message.sender.role {
-        Role::Owner | Role::Routine => Some((message.address.channel.clone(), message.id.clone())),
+        Role::Owner | Role::Routine | Role::CheckIn => {
+            Some((message.address.channel.clone(), message.id.clone()))
+        }
         Role::Dotori => message
             .content
             .owner_said()

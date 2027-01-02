@@ -209,6 +209,11 @@ export function deskRows(kept: Kept, say: Say): readonly SettingsRow[] {
       say("루틴이 이 시간대에 맞춰 실행돼요", "Routines run in this time zone"),
     ),
     row(
+      "checks-in",
+      say("챙길 일 먼저 알려주기", "Bring up what needs attention"),
+      on("checks-in"),
+    ),
+    row(
       "browser",
       say("브라우저", "Browser"),
       text(kept["browser"] ?? "", PATH_LONGEST, "/usr/bin/chromium"),

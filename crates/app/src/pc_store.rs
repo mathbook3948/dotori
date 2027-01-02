@@ -29,6 +29,7 @@ use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
 pub(crate) use footprints::Stored;
+pub(crate) use generation::Behind;
 pub(crate) use moves::Moved;
 pub(crate) use moves::Mover;
 pub(crate) use seats::KeptSeat;
@@ -768,6 +769,7 @@ fn only_the_user(_: &Path) -> Result<(), String> {
 }
 
 mod footprints;
+mod generation;
 mod moves;
 mod peers;
 mod sealed;

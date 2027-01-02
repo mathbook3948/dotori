@@ -154,6 +154,7 @@ async fn open(phone: &Identity, pc: &Pc) -> away::Window {
         name: String::from("Phone"),
         address: None,
         window: true,
+        generation: None,
     };
     away::open(phone, &hello, &pc.identity.public, &[pc.address()])
         .await

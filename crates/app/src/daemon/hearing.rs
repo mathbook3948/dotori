@@ -34,6 +34,7 @@ use crate::notices::seats::Seats;
 use crate::pc_store::PcStore;
 use crate::pc_tools::PcTools;
 use crate::permits::Permits;
+use crate::refill::Refill;
 use crate::replication::Replication;
 use crate::routines;
 use crate::routines::Routines;
@@ -102,6 +103,7 @@ pub(super) struct Hearers {
     pub(super) fills: mpsc::UnboundedSender<(Filled, bool)>,
     pub(super) handoff: Arc<Handoff>,
     pub(super) delegated: Arc<Delegated>,
+    pub(super) refill: Arc<Refill>,
     pub(super) settings_copies: Arc<SettingsCopies>,
     pub(super) vault: Arc<Vault>,
     pub(super) replication: Option<Arc<Replication>>,
@@ -135,6 +137,9 @@ impl Hearers {
                 self.linked.keeper.hear(&heard);
             }
             main_session::hear_link(&self.linked, &self.app, &heard);
+            if self.refill.hear(&self.linked.hub, &heard) {
+                continue;
+            }
             if self.delegated.hear(&heard)
                 || self.fleet.hear(&heard)
                 || self.desktops.hear(&heard)

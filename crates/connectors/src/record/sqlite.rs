@@ -606,7 +606,7 @@ impl Columns {
                 sender_name: Some(message.sender.name.clone()),
                 role: Some(match message.sender.role {
                     Role::Owner | Role::Dotori | Role::Routine => "owner",
-                    Role::Other => "other",
+                    Role::CheckIn | Role::Other => "other",
                 }),
                 text: Some(message.content.as_str().to_owned()),
                 ..Self::default()

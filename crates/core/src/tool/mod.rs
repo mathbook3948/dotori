@@ -55,6 +55,18 @@ pub const TOOL_VERBS: [&str; 21] = [
     "act",
 ];
 
+const READING_VERBS: [&str; 4] = ["read", "list", "search", "fetch"];
+
+/// Whether the tool of dotori's own called `name` only reads, as its verb says. The name of a
+/// relayed MCP server's tool says nothing.
+pub(crate) fn reads(name: &str) -> bool {
+    !name.contains("__")
+        && name
+            .split('_')
+            .next()
+            .is_some_and(|verb| READING_VERBS.contains(&verb))
+}
+
 const NAME_LONGEST: usize = 64;
 
 /// A tool's name as the model sees it. A tool of dotori's own follows [`TOOL_VERBS`]. A relayed

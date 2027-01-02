@@ -22,6 +22,7 @@ use dotori_core::conversation::MessageRef;
 use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::lock::locked;
+use dotori_core::message::CHECK_IN;
 use dotori_core::message::Message;
 use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
@@ -398,7 +399,7 @@ fn read(conversation: &[Entry]) -> usize {
 fn heard(entry: &Entry) -> Option<&Message> {
     match entry {
         Entry::Heard { message, .. }
-            if ![DECISION, GREETING].contains(&message.address.channel.as_str()) =>
+            if ![DECISION, GREETING, CHECK_IN].contains(&message.address.channel.as_str()) =>
         {
             Some(message)
         }

@@ -1603,6 +1603,10 @@ impl Toolbox for RunningJobs {
         !of_running_jobs(call) && self.rest.waits_for_owner(call)
     }
 
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        self.rest.only_reads(call)
+    }
+
     fn holds_words(&self, call: &ToolCall) -> bool {
         of_running_jobs(call) || self.rest.holds_words(call)
     }

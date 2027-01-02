@@ -22,6 +22,8 @@ use crate::joining::shown_name;
 use crate::keychain;
 use crate::live;
 use crate::pc_store::PcStore;
+use crate::refill;
+use crate::refill::After;
 use crate::sandbox;
 use crate::words::words;
 
@@ -109,7 +111,21 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         return Err(with_command(words().server.not_joined, &typed(JOIN)));
     }
     let lock = Opener::Daemon.take(&home)?;
-    daemon::serve(home, lock, None::<fn()>, || {}, std::future::pending()).await
+    refill::settle(&home)?;
+    match daemon::serve(home, lock, None::<fn()>, || {}, std::future::pending()).await? {
+        After::Ends => Ok(()),
+        After::StartsAgain => Err(start_in_place()),
+    }
+}
+
+fn start_in_place() -> String {
+    use std::os::unix::process::CommandExt;
+
+    let error = match dotori_native::same_command() {
+        Ok(mut same) => same.arg(SERVE).exec(),
+        Err(error) => error,
+    };
+    format!("dotori did not start again: {error}")
 }
 
 /// Updates dotori on a server that joined a PC, asking for the administrator's password in the

@@ -18,6 +18,7 @@ fn hello(device: &str, address: Option<&str>) -> wire::Hello {
         name: String::new(),
         address: address.map(str::to_owned),
         window: false,
+        generation: None,
     }
 }
 

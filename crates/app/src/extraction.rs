@@ -19,6 +19,7 @@ use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::TaskRequest;
 use dotori_core::lock::locked;
+use dotori_core::message::CHECK_IN;
 use dotori_core::record::Marked;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
@@ -90,7 +91,7 @@ const LEFT_OUT: &str = "Your answer had no entry for this message.";
 const TOO_LONG: &str =
     "A fact from this message was too long. Write each thing it states as its own short fact.";
 const STRAY_LETTERS: &str = "A fact from this message had letters of another language that nothing in the input has. Write it again in the language asked for.";
-const NOT_SAID: [&str; 4] = [ROUTINE, DECISION, GREETING, TOPIC];
+const NOT_SAID: [&str; 5] = [ROUTINE, DECISION, GREETING, CHECK_IN, TOPIC];
 
 const INSTRUCTIONS: &str = concat!(
     "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `add_facts` once.

@@ -698,6 +698,10 @@ impl Inbox for Heeded {
             .spoke(incoming.topic.as_deref(), incoming.id.as_str());
         self.inbox.push(incoming)
     }
+
+    fn check_in(&self, incoming: Incoming) -> BoxFuture<'_, Result<bool, InboxClosedError>> {
+        self.inbox.check_in(incoming)
+    }
 }
 
 /// The main session's tools, which run only while this PC still runs the main session, so a PC
@@ -714,6 +718,10 @@ impl Toolbox for FencedTools {
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
         self.tools.waits_for_owner(call)
+    }
+
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        self.tools.only_reads(call)
     }
 
     fn holds_words(&self, call: &ToolCall) -> bool {

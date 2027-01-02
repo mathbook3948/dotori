@@ -228,6 +228,7 @@ fn hello(device: &Device) -> Hello {
         name: device.name.clone(),
         address: None,
         window: true,
+        generation: None,
     }
 }
 

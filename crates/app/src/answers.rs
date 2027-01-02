@@ -21,6 +21,7 @@ use crate::answer_place::is_request;
 use crate::greeting::GREETING;
 use crate::topics;
 use crate::topics::TopicPlace;
+use dotori_core::message::CHECK_IN;
 
 const RUN_IT: &str = "Another channel passed this job to this one to run. When delegate is \
                       offered and the job takes more than a few calls, hand it off with delegate \
@@ -125,7 +126,7 @@ fn asked(read: &[Entry]) -> Asked {
         .find_map(|entry| match entry {
             Entry::Heard { thread, message } => match message.address.channel.as_str() {
                 topics::TOPIC | DECISION => None,
-                APP | GREETING => Some(Asked::Here),
+                APP | GREETING | CHECK_IN => Some(Asked::Here),
                 channel if message.sender.role == Role::Owner => Some(Asked::Elsewhere {
                     thread: thread.get(),
                     channel: channel.to_owned(),
