@@ -212,7 +212,10 @@ export function ChatLine({
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
-  const { topics } = useSyncExternalStore(chat.subscribe, chat.snapshot);
+  const topics = useSyncExternalStore(
+    chat.subscribe,
+    () => chat.snapshot().topics,
+  );
   const { head, label } = lineSummary(line, rooms, topics, look.name);
   const acts = still ? [] : actsOn(line, onQuote);
 

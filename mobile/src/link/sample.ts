@@ -32,7 +32,6 @@ import type {
   Word,
   JobRan,
 } from "./link";
-import { encoded } from "../attach/base64";
 import { plainBlocks } from "./blocks";
 import type { PastLine } from "./link";
 import { FIRST } from "../character.gen";
@@ -412,6 +411,8 @@ export const SAMPLE_PAGE: PageAsk = {
 
 export const SAMPLE_BROWSER_DONE = "고마워요. 이어서 할게요.";
 
+declare const btoa: (text: string) => string;
+
 const PAGE_SVG = [
   '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">',
   '<rect width="1280" height="800" fill="#f6f7f9"/>',
@@ -429,7 +430,7 @@ const PAGE_SVG = [
 ].join("");
 
 export const SAMPLE_PICTURE: Picture = {
-  uri: `data:image/svg+xml;base64,${encoded(Uint8Array.from(PAGE_SVG, (letter) => letter.charCodeAt(0)))}`,
+  uri: `data:image/svg+xml;base64,${btoa(PAGE_SVG)}`,
   width: 1280,
   height: 800,
 };

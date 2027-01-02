@@ -11,6 +11,7 @@ import {
   jumpToLatest,
   jumpToQuoted,
   loadOlder,
+  mayLoadOlder,
   sliceItems,
   topAfter,
   type ScrollPort,
@@ -130,7 +131,7 @@ test("loadOlder expands the visible window and jumpToQuoted seeks into it", () =
   );
   track.offset = 100;
 
-  loadOlder(track, spy.port, items, from);
+  loadOlder(track, spy.port, items, from, { atOnce: 20, ahead: 1 });
   expect(track.loading).toBe(true);
   expect(spy.tops.at(-1)).toBe("l1");
 
@@ -150,6 +151,13 @@ test("loadOlder expands the visible window and jumpToQuoted seeks into it", () =
   );
   expect(sought).toEqual(["l5"]);
   expect(track.following).toBe(false);
+});
+
+test("older lines may come once the list is away from its end, or is too short to be", () => {
+  const track = { ...createTrack(), contentHeight: 3000, viewHeight: 800 };
+  expect(mayLoadOlder(track)).toBe(false);
+  expect(mayLoadOlder({ ...track, aimed: true })).toBe(true);
+  expect(mayLoadOlder({ ...track, contentHeight: 1000 })).toBe(true);
 });
 
 test("an empty conversation has arrived once the bars over and under it are measured", () => {

@@ -29,9 +29,10 @@ export function SentFiles({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  const { uris, unreadable } = useSyncExternalStore(
+  const uris = useSyncExternalStore(sent.subscribe, () => sent.snapshot().uris);
+  const unreadable = useSyncExternalStore(
     sent.subscribe,
-    sent.snapshot,
+    () => sent.snapshot().unreadable,
   );
   const all = new Map(
     [...uris, ...pictures].filter(([id]) => !unreadable.has(id)),
@@ -86,16 +87,19 @@ function SentChip({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  const { coming, ratios } = useSyncExternalStore(
-    sent.subscribe,
-    sent.snapshot,
+  const coming = useSyncExternalStore(sent.subscribe, () =>
+    sent.snapshot().coming.has(file.id),
   );
-  if (picture !== null || (isImage(file.name) && coming.has(file.id))) {
+  const ratio = useSyncExternalStore(
+    sent.subscribe,
+    () => sent.snapshot().ratios.get(file.id) ?? 1,
+  );
+  if (picture !== null || (isImage(file.name) && coming)) {
     return (
       <SentPicture
         name={file.name}
         picture={picture}
-        ratio={ratios.get(file.id) ?? 1}
+        ratio={ratio}
         room={room}
         styles={styles}
         onLook={onLook}

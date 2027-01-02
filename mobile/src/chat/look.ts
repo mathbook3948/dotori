@@ -57,6 +57,9 @@ export const ASK_BUTTON = 44;
 export const ROUND = 48;
 export const POINTER = 22;
 export const KEEPS_PLACE = Platform.OS !== "web";
+export const OLDER = KEEPS_PLACE
+  ? { atOnce: 60, ahead: 1 }
+  : { atOnce: 20, ahead: 4 };
 export const WINDOW = 21;
 export const EXPAND_MS = Number.parseInt(motion.expand.duration, 10);
 export const GLASS_IN = {
