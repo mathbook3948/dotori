@@ -10,7 +10,7 @@
 전용 대화창에서 말을 걸든 Slack, Telegram, Discord에서 말을 걸든 같은 대화로 이어집니다. 들은 내용은 기억해 두고 PC와 웹에서 할 일을 대신 처리합니다. 안전한 일은 알아서 하고, 위험할 수 있는 일은 함부로 하지 않습니다.
 
 <p align="center">
-  <img src=".github/assets/demo.ko.webp" width="800" alt="dotori가 일하는 모습. 두 가지 일을 채널 두 개에 나눠 맡기고, 폰으로 회사 PC에 주간 보고서를 부탁하고, 자전거로 출근하는 사람에게 아침 7시에 비 소식을 먼저 알린다.">
+  <img src=".github/assets/chat.ko.png" width="800" alt="dotori 대화창. 친구가 추천한 책 제목을 찾아 주고, 셸 명령을 실행하기 전에 허락을 묻는다.">
 </p>
 
 ## 시작하기

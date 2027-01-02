@@ -14,22 +14,37 @@ use super::values::ids;
 use super::values::int;
 use super::values::strings;
 
+/// What erasing records took from the graph: whether anything went, and the facts that did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Gone {
+    pub(crate) any: bool,
+    pub(crate) facts: Vec<String>,
+}
+
 /// Erases the record nodes `ids`, every fact that rests on them alone, and what only those
-/// facts held. A fact that rests on other records too keeps them. Says whether anything went.
-pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Result<bool, String> {
+/// facts held. A fact that rests on other records too keeps them.
+pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Result<Gone, String> {
     if ids.is_empty() {
-        return Ok(false);
+        return Ok(Gone::default());
     }
     let ids = Parameters::from([("ids", strings(ids))]);
-    let facts = tx
-        .execute(
+    let facts = self::ids(
+        &tx.execute(
             "MATCH (f:Fact)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids \
              WITH DISTINCT f WHERE NOT EXISTS { \
              MATCH (f)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
-             DETACH DELETE f RETURN count(*)",
+             RETURN f.id",
             &ids,
         )
+        .map_err(fail)?,
+    )?;
+    if !facts.is_empty() {
+        tx.execute(
+            "MATCH (f:Fact) WHERE f.id IN $ids DETACH DELETE f",
+            &Parameters::from([("ids", strings(&facts))]),
+        )
         .map_err(fail)?;
+    }
     tx.execute(
         "MATCH (c:Chunk) WHERE c.record IN $ids DETACH DELETE c",
         &ids,
@@ -42,18 +57,24 @@ pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Re
         )
         .map_err(fail)?;
     erase_orphans(tx)?;
-    Ok([facts, records].iter().any(|counted| {
-        counted
-            .rows()
-            .first()
-            .and_then(|row| int(&row[0]))
-            .is_some_and(|counted| counted > 0)
-    }))
+    let records = records
+        .rows()
+        .first()
+        .and_then(|row| int(&row[0]))
+        .is_some_and(|counted| counted > 0);
+    Ok(Gone {
+        any: records || !facts.is_empty(),
+        facts,
+    })
 }
 
 /// Erases the facts `ids` and what only they held, and keeps their numbers, so a PC that wrote
-/// the graph while cut off does not put them back. Says whether any was there.
-pub(crate) fn erase_facts(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Result<bool, String> {
+/// the graph while cut off does not put them back. Gives the ones that were there, the facts they
+/// absorbed included.
+pub(crate) fn erase_facts(
+    tx: &mut WriteTransaction<'_>,
+    ids: &[String],
+) -> Result<Vec<String>, String> {
     let ids = super::super::absorb::with_absorbed(tx, ids)?;
     let held = self::ids(
         &tx.execute(
@@ -63,8 +84,9 @@ pub(crate) fn erase_facts(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Resu
         .map_err(fail)?,
     )?;
     if held.is_empty() {
-        return Ok(false);
+        return Ok(held);
     }
+    let gone = held.clone();
     let held = Parameters::from([("ids", strings(&held))]);
     tx.execute("MATCH (f:Fact) WHERE f.id IN $ids DETACH DELETE f", &held)
         .map_err(fail)?;
@@ -76,7 +98,7 @@ pub(crate) fn erase_facts(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Resu
         &Parameters::new(),
     )
     .map_err(fail)?;
-    Ok(true)
+    Ok(gone)
 }
 
 /// Erases the entities no fact is about or mentions any more, with their aliases.
@@ -121,8 +143,8 @@ pub(crate) fn erase_orphans(tx: &mut WriteTransaction<'_>) -> Result<(), String>
 
 impl Graph {
     /// Erases the records `ids` of a writer's year of the raw record, its cursor `place`, and
-    /// moves that cursor of forgotten rows to `n`. Says whether anything left the graph.
-    pub(crate) fn forget(&self, place: &str, n: i64, ids: &[String]) -> Result<bool, String> {
+    /// moves that cursor of forgotten rows to `n`.
+    pub(crate) fn forget(&self, place: &str, n: i64, ids: &[String]) -> Result<Gone, String> {
         let mut tx = self.begin_write()?;
         let meta = meta_in(&tx.execute(META, &Parameters::new()).map_err(fail)?)?;
         let erased = erase_records(&mut tx, ids)?;
@@ -130,7 +152,7 @@ impl Graph {
             "MATCH (m:Meta) SET m.forgotten = $forgotten, m.erased = $erased",
             &Parameters::from([
                 ("forgotten", strings(&moved(&meta.forgotten, place, n))),
-                ("erased", Value::from(meta.erased + i64::from(erased))),
+                ("erased", Value::from(meta.erased + i64::from(erased.any))),
             ]),
         )
         .map_err(fail)?;

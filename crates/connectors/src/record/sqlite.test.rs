@@ -1359,3 +1359,55 @@ async fn forgetting_a_record_forgets_the_card_that_asked_to_erase_it() {
 
     assert!(store.load().await.expect("loaded").is_empty());
 }
+
+#[tokio::test]
+async fn an_erased_fact_takes_the_summaries_made_after_a_message_got_it_and_no_other() {
+    let store = SqliteStore::new(scratch(), "here");
+    let at = |entry: Entry, topic: Option<&str>| Record {
+        at: UNIX_EPOCH + Duration::from_millis(JAN_1_2026),
+        entry,
+        topic: topic.map(str::to_owned),
+    };
+    let Entry::Heard { message, .. } = said_on("app", "m1").entry else {
+        panic!("a heard message");
+    };
+    let message = MessageRef::of(&message);
+    let got = |fact: &str| Entry::Recalled {
+        message: message.clone(),
+        facts: vec![String::from(fact)],
+    };
+    let summary = |text: &str| Entry::Summarized {
+        kept: message.clone(),
+        text: text.to_owned(),
+    };
+    store
+        .append(vec![
+            at(summary("before"), None),
+            at(got("f1"), None),
+            at(summary("after"), None),
+            at(got("f10"), Some("work")),
+            at(summary("elsewhere"), Some("work")),
+        ])
+        .await
+        .expect("appended");
+
+    let told = store
+        .forget_told(vec![String::from("f1")])
+        .await
+        .expect("forgot");
+
+    assert_eq!(told.messages, std::slice::from_ref(&message));
+    assert_eq!(told.list.len(), 1);
+    assert_eq!(store.forgotten().await.expect("forgotten"), told.list);
+    let left: Vec<String> = store
+        .load()
+        .await
+        .expect("loaded")
+        .into_iter()
+        .filter_map(|record| match record.entry {
+            Entry::Summarized { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(left, ["before", "elsewhere"]);
+}

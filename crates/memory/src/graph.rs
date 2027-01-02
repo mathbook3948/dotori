@@ -37,6 +37,8 @@ mod erasing;
 mod meaning;
 mod values;
 
+pub(crate) use erasing::Gone;
+
 /// The format of the graph this build writes. A graph of a newer format is not opened.
 pub(crate) const FORMAT: i64 = 1;
 /// How much of the graph file stays in memory, so the daemon stays small.

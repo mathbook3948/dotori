@@ -122,7 +122,7 @@ enum Got {
     Looking(watch::Receiver<Option<Found>>),
     Facts {
         facts: Vec<String>,
-        text: Option<String>,
+        lines: Vec<String>,
     },
 }
 
@@ -144,6 +144,7 @@ pub(crate) struct Recall {
     wait: Duration,
     load_wait: Duration,
     kept: Mutex<HashMap<Option<String>, Kept>>,
+    erased: Mutex<HashSet<String>>,
     records: OnceLock<Arc<dyn RecordStore>>,
 }
 
@@ -155,6 +156,7 @@ impl Recall {
             wait: WAIT,
             load_wait: LOAD_WAIT,
             kept: Mutex::default(),
+            erased: Mutex::default(),
             records: OnceLock::new(),
         }
     }
@@ -162,6 +164,23 @@ impl Recall {
     /// Keeps in `records` which facts each message gets from now on.
     pub(crate) fn keep_in(&self, records: Arc<dyn RecordStore>) {
         let _ = self.records.set(records);
+    }
+
+    /// Takes the facts `ids`, which the owner erased, off every message that got them, and off what
+    /// a lookup under way finds.
+    pub(crate) fn let_go(&self, ids: &[String]) {
+        let mut topics = self.kept();
+        locked(&self.erased).extend(ids.iter().cloned());
+        for got in topics.values_mut().flat_map(HashMap::values_mut) {
+            if let Got::Facts { facts, lines } = got {
+                let (kept, said) = std::mem::take(facts)
+                    .into_iter()
+                    .zip(std::mem::take(lines))
+                    .filter(|(id, _)| !ids.contains(id))
+                    .unzip();
+                (*facts, *lines) = (kept, said);
+            }
+        }
     }
 
     /// What to attach to the messages of `conversation`, the one of `topic`, which a request
@@ -198,6 +217,7 @@ impl Recall {
         let Some(kept) = topics.get_mut(&topic) else {
             return Vec::new();
         };
+        let erased = locked(&self.erased);
         for (index, message) in &heard {
             if let Some(found) = kept.get(message).and_then(ended) {
                 let told = late == Late::LeftOut && *index < read(conversation);
@@ -216,7 +236,7 @@ impl Recall {
                 let new: Vec<FoundFact> = found
                     .into_iter()
                     .flatten()
-                    .filter(|fact| !shown.contains(fact.id.as_str()))
+                    .filter(|fact| !shown.contains(fact.id.as_str()) && !erased.contains(&fact.id))
                     .collect();
                 let facts: Vec<String> = new.iter().map(|fact| fact.id.clone()).collect();
                 if looked_up {
@@ -229,20 +249,20 @@ impl Recall {
                         },
                     });
                 }
-                let text = block(&new, zone);
-                kept.insert(message.clone(), Got::Facts { facts, text });
+                let lines = new.iter().map(|fact| line(fact, zone)).collect();
+                kept.insert(message.clone(), Got::Facts { facts, lines });
             }
-            if let Some(Got::Facts {
-                text: Some(text), ..
-            }) = kept.get(message)
+            if let Some(Got::Facts { lines, .. }) = kept.get(message)
+                && !lines.is_empty()
             {
                 attached.push(Attached {
                     message: message.clone(),
-                    text: text.clone(),
+                    text: format!("{HEADER}\n{}", lines.join("\n")),
                     kind: Added::Memory,
                 });
             }
         }
+        drop(erased);
         drop(topics);
         self.keep(recalled);
         attached
@@ -457,28 +477,19 @@ fn clip(text: &str, length: usize) -> String {
     one_line(text).chars().take(length).collect()
 }
 
-fn block(facts: &[FoundFact], zone: &TimeZone) -> Option<String> {
-    if facts.is_empty() {
-        return None;
-    }
-    let lines: Vec<String> = facts
-        .iter()
-        .map(|fact| {
-            let since = Timestamp::from_millisecond(fact.valid_from_ms)
-                .map(|at| {
-                    at.to_zoned_datetime(zone.clone())
-                        .strftime("%Y-%m-%d")
-                        .to_string()
-                })
-                .unwrap_or_default();
-            format!(
-                "- [fact {}] since {since}: {}",
-                fact.id,
-                one_line(&fact.text)
-            )
+fn line(fact: &FoundFact, zone: &TimeZone) -> String {
+    let since = Timestamp::from_millisecond(fact.valid_from_ms)
+        .map(|at| {
+            at.to_zoned_datetime(zone.clone())
+                .strftime("%Y-%m-%d")
+                .to_string()
         })
-        .collect();
-    Some(format!("{HEADER}\n{}", lines.join("\n")))
+        .unwrap_or_default();
+    format!(
+        "- [fact {}] since {since}: {}",
+        fact.id,
+        one_line(&fact.text)
+    )
 }
 
 #[cfg(test)]

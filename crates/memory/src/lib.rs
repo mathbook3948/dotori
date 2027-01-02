@@ -34,6 +34,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::RwLock;
 use std::sync::Weak;
 use std::sync::atomic::AtomicBool;
@@ -77,6 +78,7 @@ pub use facts::MemoryOverview;
 pub use facts::NewFact;
 pub use facts::QueryTurn;
 pub use facts::Replaced;
+use graph::Gone;
 use graph::Graph;
 use graph::Hit;
 pub use group::GroupCard;
@@ -141,6 +143,7 @@ pub struct Memory {
     holds_the_right: RwLock<Option<HoldsTheRight>>,
     filling: AtomicBool,
     wake_fill: Arc<tokio::sync::Notify>,
+    on_erased: OnceLock<OnErased>,
     owes: tokio::sync::Notify,
     state: Mutex<State>,
 }
@@ -174,6 +177,8 @@ struct State {
     dictionary_failed: bool,
     part: Part,
 }
+
+type OnErased = Box<dyn Fn(&[String]) + Send + Sync>;
 
 type HoldsTheRight = Arc<dyn Fn() -> bool + Send + Sync>;
 
@@ -244,6 +249,7 @@ impl Memory {
             meaning_ready: AtomicBool::new(false),
             filling: AtomicBool::new(false),
             wake_fill: Arc::new(tokio::sync::Notify::new()),
+            on_erased: OnceLock::new(),
             owes: tokio::sync::Notify::new(),
             state: Mutex::new(State {
                 graph: None,
@@ -324,9 +330,10 @@ impl Memory {
                     format!("memory could not catch up with the record: {error}")
                 })?
             }
-            _ => false,
+            _ => Gone::default(),
         };
-        if erased {
+        self.tell_erased(erased.facts);
+        if erased.any {
             self.compacted(state)?;
         }
         Ok(state.graph.as_ref())
@@ -353,9 +360,10 @@ impl Memory {
                 graph.use_analyzer(&state.analyzer)?;
                 erased
             }
-            _ => false,
+            _ => Gone::default(),
         };
-        if erased {
+        self.tell_erased(erased.facts);
+        if erased.any {
             self.compacted(state)?;
         }
         Ok(state.graph.as_ref().map(|graph| (graph, &state.analyzer)))
@@ -539,10 +547,25 @@ impl Memory {
             return Ok(());
         }
         let graph = self.writable(&mut state)?;
-        if drop_forgotten(graph, &self.config.record, &writer)? {
+        let erased = drop_forgotten(graph, &self.config.record, &writer)?;
+        self.tell_erased(erased.facts);
+        if erased.any {
             self.compacted(&mut state)?;
         }
         Ok(())
+    }
+
+    /// Calls `told` with the numbers of the facts that were erased, each time some are, the ones
+    /// another PC asked this one to erase included. Memory waits for it, so it must not call
+    /// memory and must be quick. Only the first caller is told.
+    pub fn on_erased(&self, told: impl Fn(&[String]) + Send + Sync + 'static) {
+        let _ = self.on_erased.set(Box::new(told));
+    }
+
+    fn tell_erased(&self, facts: Vec<String>) {
+        if let Some(told) = self.on_erased.get().filter(|_| !facts.is_empty()) {
+            told(&facts);
+        }
     }
 
     fn writable<'a>(&self, state: &'a mut State) -> Result<&'a Graph, String> {
@@ -823,7 +846,7 @@ fn catch_up(
     folder: &Path,
     analyzer: &Analyzer,
     writer: &str,
-) -> Result<bool, String> {
+) -> Result<Gone, String> {
     let erased = drop_forgotten(graph, folder, writer)?;
     graph.use_analyzer(analyzer)?;
     copy_records(graph, folder, analyzer, writer)?;
@@ -853,9 +876,9 @@ fn copy_records(
     Ok(())
 }
 
-fn drop_forgotten(graph: &Graph, folder: &Path, writer: &str) -> Result<bool, String> {
+fn drop_forgotten(graph: &Graph, folder: &Path, writer: &str) -> Result<Gone, String> {
     let read = |error: rusqlite::Error| format!("the raw record: {error}");
-    let mut erased = false;
+    let mut erased = Gone::default();
     for (year, file) in raw::years(folder).map_err(read)? {
         let name = graph::place(writer, &year);
         let seen = graph::cursor(&graph.meta()?.forgotten, &name);
@@ -865,7 +888,9 @@ fn drop_forgotten(graph: &Graph, folder: &Path, writer: &str) -> Result<bool, St
                 continue;
             };
             let ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
-            erased |= graph.forget(&name, *last, &ids)?;
+            let gone = graph.forget(&name, *last, &ids)?;
+            erased.any |= gone.any;
+            erased.facts.extend(gone.facts);
         }
     }
     Ok(erased)

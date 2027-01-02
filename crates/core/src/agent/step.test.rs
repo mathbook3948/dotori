@@ -4126,3 +4126,50 @@ fn a_model_whose_calls_are_always_turned_down_is_stopped() {
     }
     assert_eq!(replies, MOST_TIMES_GOING_ON + 1);
 }
+
+#[test]
+fn erasing_what_a_message_got_drops_the_summaries_after_it_and_keeps_the_message() {
+    let mut h = Harness::new();
+    h.long_talk(3);
+    let (summary, _) = h.the_summary();
+    h.summary_done(summary, "earlier things");
+    h.owner_says("hello");
+    h.model_answers(Vec::new());
+    let heard = |h: &Harness, text: &str| match heard_at(h, text, None) {
+        Entry::Heard { message, .. } => MessageRef::of(&message),
+        other => panic!("a heard message, not {other:?}"),
+    };
+    let (before, after) = (heard(&h, &long_text(2)), heard(&h, "hello"));
+    let entries = h.state.topic(&None).expect("default").conversation.len();
+
+    h.feed(Event::AttachmentErased {
+        messages: vec![after],
+    });
+    assert_eq!(h.summarized(), vec![("m3", "earlier things")]);
+
+    h.feed(Event::AttachmentErased {
+        messages: vec![before],
+    });
+    assert!(h.summarized().is_empty());
+    assert_eq!(
+        h.state.topic(&None).expect("default").conversation.len(),
+        entries - 1
+    );
+}
+
+#[test]
+fn erasing_what_a_message_got_during_a_summary_drops_its_result() {
+    let mut h = Harness::new();
+    h.long_talk(3);
+    let (summary, _) = h.the_summary();
+    let Entry::Heard { message, .. } = heard_at(&h, &long_text(0), None) else {
+        panic!("a heard message");
+    };
+
+    h.feed(Event::AttachmentErased {
+        messages: vec![MessageRef::of(&message)],
+    });
+    h.summary_done(summary, "earlier things");
+
+    assert!(h.summarized().is_empty());
+}

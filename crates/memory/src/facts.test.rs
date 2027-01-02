@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
 use dotori_secret::Secret;
@@ -322,6 +323,46 @@ async fn erasing_a_fact_keeps_its_records_and_the_fact_it_ended() {
     );
 }
 
+fn told_erased(memory: &Memory) -> Arc<Mutex<Vec<String>>> {
+    let told: Arc<Mutex<Vec<String>>> = Arc::default();
+    let heard = Arc::clone(&told);
+    memory.on_erased(move |facts| {
+        heard
+            .lock()
+            .expect("unpoisoned")
+            .extend(facts.iter().cloned());
+    });
+    told
+}
+
+#[tokio::test]
+async fn a_fact_the_owner_erases_is_told_here_or_from_another_pc() {
+    let config = config();
+    record(&config, &[("heard", Some("민지"), Some("주말엔 부산 가"))]);
+    let memory = memory(config);
+    let told = told_erased(&memory);
+    let mut facts = Vec::new();
+    for text in ["주말에 부산 간다", "부산은 기차로 간다"] {
+        let fact = NewFact {
+            mentions: Vec::new(),
+            ..fact(text, 1, &["r0001"])
+        };
+        facts.push(memory.add_fact(fact).await.expect("added"));
+    }
+
+    assert!(memory.erase_fact(&facts[0]).expect("erased"));
+    assert!(!memory.erase_fact(&facts[0]).expect("gone already"));
+    assert_eq!(*told.lock().expect("unpoisoned"), facts[..1]);
+
+    memory
+        .take_redo(vec![Redo::Erase {
+            id: facts[1].clone(),
+        }])
+        .expect("taken");
+    memory.fill_once().await.expect("filled");
+    assert_eq!(*told.lock().expect("unpoisoned"), facts);
+}
+
 #[tokio::test]
 async fn erasing_records_erases_the_facts_that_rest_on_them_alone() {
     let config = config();
@@ -349,9 +390,14 @@ async fn erasing_records_erases_the_facts_that_rest_on_them_alone() {
         .await
         .expect("added");
 
+    let told = told_erased(&memory);
     forget_in_record(&config, "r0001");
     memory.drop_forgotten().expect("dropped");
 
+    assert_eq!(
+        *told.lock().expect("unpoisoned"),
+        std::slice::from_ref(&alone)
+    );
     let left = names(&memory, "MATCH (f:Fact) RETURN f.id");
     assert_eq!(left, [shared]);
     assert!(!left.contains(&alone));
