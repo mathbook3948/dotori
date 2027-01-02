@@ -249,6 +249,9 @@ pub(crate) async fn follow(followed: Followed) {
                 prints = fill(&followed, &settings, &prints);
             }
         }
+        if let Some(standing) = standing.as_mut().filter(|standing| standing.joining) {
+            standing.joining = still_joining(&followed.home, standing.built);
+        }
         if let Some(standing) = standing {
             claim_main(&followed, standing);
         }
@@ -334,7 +337,7 @@ fn still_joining(home: &Home, built: bool) -> bool {
     if first_run::read(&store) != FirstRun::Joined {
         return false;
     }
-    if !built {
+    if !built || store.refilling() {
         return true;
     }
     if let Err(error) = first_run::write(&store, FirstRun::Done) {

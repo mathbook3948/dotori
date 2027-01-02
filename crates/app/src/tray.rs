@@ -31,6 +31,8 @@ use crate::language;
 use crate::language::Language;
 use crate::launch::open;
 use crate::pc_store::PcStore;
+use crate::refill;
+use crate::refill::After;
 use crate::window::app_icon;
 use crate::words::words;
 
@@ -80,6 +82,12 @@ pub(crate) fn run(home: Home, runtime: &Runtime, start: Start) -> Result<(), Str
         }
         return Ok(());
     };
+    let start = if refill::settle(&home)? {
+        Start::Person
+    } else {
+        start
+    };
+    let left = home.clone();
     let (quit, quitting) = oneshot::channel::<()>();
     let ready = Arc::new(AtomicBool::new(false));
     let daemon_ready = Arc::clone(&ready);
@@ -126,7 +134,11 @@ pub(crate) fn run(home: Home, runtime: &Runtime, start: Start) -> Result<(), Str
     let stopped = runtime
         .block_on(daemon)
         .unwrap_or_else(|error| Err(error.to_string()));
-    looped.and(stopped)
+    if matches!(stopped, Ok(After::StartsAgain)) {
+        refill::make_way(&left);
+        crate::launch::start();
+    }
+    looped.and(stopped.map(|_| ()))
 }
 
 struct Items {

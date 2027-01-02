@@ -1450,6 +1450,7 @@ impl Phone {
                 name: String::from("Phone"),
                 address: None,
                 window: false,
+                generation: None,
             },
         }
     }

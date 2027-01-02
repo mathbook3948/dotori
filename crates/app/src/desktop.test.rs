@@ -1028,6 +1028,7 @@ mod linked {
             name: format!("{prefix}-main"),
             address: None,
             window: false,
+            generation: None,
         };
         let address = other_linked.hub.listening().expect("listening").to_string();
         join(

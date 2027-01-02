@@ -76,7 +76,8 @@ pub async fn join(
         heard: now(),
         window: false,
     };
-    keep.edit_book(&mut |book| book.approve(peer.clone()))
+    keep.adopt(&line.hello.generation.clone().unwrap_or_default())
+        .and_then(|()| keep.edit_book(&mut |book| book.approve(peer.clone())))
         .map_err(JoinError::Here)?;
     Ok(peer)
 }

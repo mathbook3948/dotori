@@ -99,6 +99,7 @@ mod provider_status;
 mod qr;
 mod query;
 mod recall;
+mod refill;
 mod relay_retries;
 mod releases;
 mod replace;

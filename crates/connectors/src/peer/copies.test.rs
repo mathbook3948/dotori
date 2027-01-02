@@ -5,6 +5,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::llm::Failure;
 use dotori_link::Code;
 use dotori_link::Identity;
+use dotori_link::hex;
 use dotori_link::wire::Hello;
 use tokio::sync::mpsc;
 use tokio::time;
@@ -104,6 +105,7 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
         name: String::from("b"),
         address: None,
         window: false,
+        generation: None,
     };
     let address = a_hub.listening().expect("listening").to_string();
     join(
@@ -144,6 +146,17 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
     let a_marks = a.store.marks().await.expect("marks");
     assert_eq!(b.store.marks().await.expect("marks"), a_marks);
 
+    let a_key = hex(&a.config.identity.public);
+    assert!(b_copies.holds_all_of(&a_key).await);
+    assert!(!b_copies.holds_all_of("a PC that said nothing").await);
+    b_copies.holds(
+        &a_key,
+        BTreeMap::from([(String::from("a"), String::from("zzz"))]),
+        false,
+    );
+    assert!(!b_copies.holds_all_of(&a_key).await, "a has more");
+    b_copies.holds(&a_key, a_marks.clone(), false);
+
     let pcs = a_hub.linked();
     assert_eq!(pcs.len(), 1);
     let (b_key, _) = &pcs[0];
@@ -183,6 +196,7 @@ async fn what_one_pc_forgets_the_other_forgets_too_and_never_takes_back() {
         name: String::from("forget-b"),
         address: None,
         window: false,
+        generation: None,
     };
     let address = a_hub.listening().expect("listening").to_string();
     join(

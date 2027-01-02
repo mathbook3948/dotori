@@ -103,6 +103,7 @@ fn hello() -> Hello {
         name: String::from("Browser"),
         address: None,
         window: true,
+        generation: None,
     }
 }
 

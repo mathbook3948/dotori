@@ -238,6 +238,7 @@ async fn two_pcs(
         name: format!("{name}-a"),
         address: None,
         window: false,
+        generation: None,
     };
     let address = b.hub.listening().expect("listening").to_string();
     join(

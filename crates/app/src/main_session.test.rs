@@ -420,6 +420,7 @@ mod two_pcs {
                 name: String::from("main"),
                 address: None,
                 window: false,
+                generation: None,
             },
             &code,
             std::slice::from_ref(&address),

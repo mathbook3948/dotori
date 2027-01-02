@@ -27,6 +27,7 @@ use dotori_link::hex;
 use dotori_link::window::KnownPc;
 use dotori_link::window::KnownPcs;
 use dotori_link::wire;
+use dotori_link::wire::Generation;
 use dotori_link::wire::Hello;
 use dotori_link::wire::Line;
 use dotori_link::wire::Outbox;
@@ -243,6 +244,8 @@ pub struct Hub {
     owns: OnceLock<fn(Visit) -> bool>,
     own_invite: Mutex<Option<Invite>>,
     address: Mutex<Option<String>>,
+    generation: Mutex<Generation>,
+    behind: watch::Sender<Option<Generation>>,
     known: Mutex<Known>,
     storing: Mutex<()>,
     unsaved: Notify,
@@ -322,6 +325,8 @@ impl Hub {
             asking: Doorway::new(serving::ASKING, serving::ASKING_FROM_ONE),
             owns: OnceLock::new(),
             own_invite: Mutex::new(None),
+            generation: Mutex::default(),
+            behind: watch::Sender::default(),
             known: Mutex::default(),
             storing: Mutex::new(()),
             unsaved: Notify::new(),
@@ -630,7 +635,54 @@ impl Hub {
             name: self.config.name.clone(),
             address: self.address.lock().expect("unpoisoned").clone(),
             window: false,
+            generation: Some(self.generation()),
         }
+    }
+
+    fn generation(&self) -> Generation {
+        self.generation.lock().expect("unpoisoned").clone()
+    }
+
+    fn read_generation(&self) {
+        match self.config.keep.generation() {
+            Ok(generation) => *self.generation.lock().expect("unpoisoned") = generation,
+            Err(error) => eprintln!("dotori: {error}"),
+        }
+    }
+
+    /// Waits until a PC that holds data of a later generation than this PC's answers, and gives
+    /// that generation. This PC's data is then of the past, and no line to that PC opens.
+    pub async fn behind(&self) -> Generation {
+        let mut behind = self.behind.subscribe();
+        loop {
+            if let Some(generation) = behind.borrow_and_update().clone() {
+                return generation;
+            }
+            if behind.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    fn shares_data_with(&self, key: &str, hello: &Hello) -> bool {
+        let ours = self.generation();
+        let Some(theirs) = &hello.generation else {
+            if ours == Generation::default() {
+                return true;
+            }
+            self.mark(key, LinkState::OtherVersion, None);
+            return false;
+        };
+        if *theirs > ours {
+            self.behind.send_if_modified(|behind| {
+                let later = behind.as_ref().is_none_or(|known| theirs > known);
+                if later {
+                    *behind = Some(theirs.clone());
+                }
+                later
+            });
+        }
+        *theirs == ours
     }
 
     /// The address this PC gives the others to reach it at now.
@@ -678,6 +730,7 @@ impl Hub {
     fn book(&self) -> Book {
         let _storing = self.storing.lock().expect("unpoisoned");
         let read = self.config.keep.book();
+        self.read_generation();
         let mut known = self.known.lock().expect("unpoisoned");
         match read {
             Ok(book) => known.stored(book),

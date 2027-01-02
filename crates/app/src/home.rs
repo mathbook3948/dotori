@@ -47,7 +47,8 @@ impl Home {
         Ok(home)
     }
 
-    fn data(&self) -> PathBuf {
+    /// The owner's data and the keys that open it.
+    pub(crate) fn data(&self) -> PathBuf {
         self.root.join("data")
     }
 
@@ -160,6 +161,12 @@ impl Home {
         self.run().join("pc.lock")
     }
 
+    /// What this PC held before a backup was restored on another, until it is certain that the
+    /// owner does not miss it.
+    pub(crate) fn put_aside(&self) -> PathBuf {
+        self.root.join("put-aside")
+    }
+
     /// The browser profile, which keeps the owner's logins.
     pub(crate) fn browser(&self) -> PathBuf {
         self.root.join("browser")
@@ -240,6 +247,12 @@ impl Home {
     /// The lock the daemon holds while it runs.
     pub(crate) fn lock(&self) -> PathBuf {
         self.run().join("daemon.lock")
+    }
+
+    /// The lock a dotori that starts again holds until its process is gone, since it may have the
+    /// data open until then.
+    pub(crate) fn leaving_lock(&self) -> PathBuf {
+        self.run().join("leaving.lock")
     }
 
     /// The lock the process that holds the windows keeps while any window is open.

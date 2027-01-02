@@ -4,6 +4,8 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -131,6 +133,9 @@ use crate::permits::Permits;
 use crate::places;
 use crate::recall;
 use crate::recall::Recall;
+use crate::refill;
+use crate::refill::After;
+use crate::refill::Refill;
 use crate::replication::Replication;
 use crate::room_cards;
 use crate::room_cards::RoomCards;
@@ -213,7 +218,10 @@ fn set_for_tests(name: &str) -> Option<Duration> {
 #[cfg(debug_assertions)]
 pub(crate) async fn run(home: Home) -> Result<(), String> {
     let lock = door::Opener::Daemon.take(&home)?;
-    serve(home, lock, None::<fn()>, || {}, std::future::pending()).await
+    refill::settle(&home)?;
+    serve(home, lock, None::<fn()>, || {}, std::future::pending())
+        .await
+        .map(|_| ())
 }
 
 /// Runs the agent, holding `lock` for the home, until Ctrl-C, a terminate signal, `quit`
@@ -221,13 +229,31 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
 /// Until first run is done it waits, and calls `onboard` once so a window can walk the owner
 /// through it. An install with a model key from before first run was kept counts as done. It links
 /// with the other PCs before it waits. A PC that joined another serves at once, without a model
-/// until it takes the model and its key from there.
+/// until it takes the model and its key from there. It quits by itself once another PC restored a
+/// backup, and says that dotori is to start again.
 pub(crate) async fn serve(
     home: Home,
     lock: Exclusive,
     onboard: Option<impl FnOnce()>,
     ready: impl FnOnce(),
     quit: impl Future<Output = ()>,
+) -> Result<After, String> {
+    let again = AtomicBool::new(false);
+    serve_until(home, lock, onboard, ready, quit, &again).await?;
+    Ok(if again.load(Ordering::SeqCst) {
+        After::StartsAgain
+    } else {
+        After::Ends
+    })
+}
+
+async fn serve_until(
+    home: Home,
+    lock: Exclusive,
+    onboard: Option<impl FnOnce()>,
+    ready: impl FnOnce(),
+    quit: impl Future<Output = ()>,
+    again: &AtomicBool,
 ) -> Result<(), String> {
     let stop = stop_signal();
     keep_to_itself();
@@ -269,7 +295,14 @@ pub(crate) async fn serve(
         persona,
     )));
     let mut stop = std::pin::pin!(stop);
-    let mut quit = std::pin::pin!(quit);
+    let _old = Following(tokio::spawn(refill::drop_old_daily(home.clone())));
+    let behind = refill::falls_behind(&home, peers.as_ref().map(|(hub, _)| Arc::clone(hub)), again);
+    let mut quit = std::pin::pin!(async {
+        tokio::select! {
+            () = quit => {}
+            () = behind => {}
+        }
+    });
     let (settings, model) =
         match model_when_set_up(&home, &vault, meter.clone(), onboard, &mut stop, &mut quit).await?
         {
@@ -986,6 +1019,16 @@ pub(crate) async fn serve(
             Arc::clone(&app),
         ));
         tokio::spawn(hearing::flush_every(Arc::clone(&route)));
+        let refill = Arc::new(Refill::new(store.clone()));
+        if let Some(replication) = replication.clone() {
+            let (refill, settings_copies) = (Arc::clone(&refill), Arc::clone(&settings_copies));
+            let (linked, copies) = (linked.clone(), Arc::clone(&copies));
+            tokio::spawn(async move {
+                refill
+                    .finish(&linked, &settings_copies, &copies, &replication)
+                    .await;
+            });
+        }
         {
             let settings_copies = Arc::clone(&settings_copies);
             let linked = linked.clone();
@@ -1009,6 +1052,7 @@ pub(crate) async fn serve(
                 fills: fill_tx,
                 handoff: Arc::clone(&handoff),
                 delegated: Arc::clone(&delegated),
+                refill,
                 settings_copies,
                 vault: Arc::clone(&vault),
                 replication,
@@ -1298,6 +1342,9 @@ async fn model_when_set_up(
         let first_run = first_run::read(&store);
         match (model, first_run) {
             (Ok(model), FirstRun::Done) => return Ok(Keyed::Ready(Box::new(settings), model)),
+            (Ok(model), FirstRun::Joined) if store.refilling() => {
+                return Ok(Keyed::Ready(Box::new(settings), model));
+            }
             (Ok(model), FirstRun::Unbegun | FirstRun::Joined) => {
                 first_run::write(&store, FirstRun::Done)?;
                 return Ok(Keyed::Ready(Box::new(settings), model));

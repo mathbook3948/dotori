@@ -19,6 +19,7 @@ pub(crate) use forms::TelegramForm;
 pub(crate) use store::changes;
 #[cfg(test)]
 pub(crate) use store::kept_at;
+pub(crate) use store::leave_only_own;
 #[cfg(feature = "window")]
 pub(crate) use store::leave_only_shared;
 

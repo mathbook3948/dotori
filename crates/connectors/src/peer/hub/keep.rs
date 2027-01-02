@@ -4,6 +4,7 @@
 use std::sync::Mutex;
 
 use dotori_link::SECRET;
+use dotori_link::wire::Generation;
 use dotori_secret::Secret;
 
 use crate::peer::Book;
@@ -21,6 +22,13 @@ pub trait Keep: Send + Sync + std::fmt::Debug {
     /// Changes the book with `edit` while no other process changes it. Gives the book when
     /// `edit` says it changed.
     fn edit_book(&self, edit: &mut dyn FnMut(&mut Book) -> bool) -> Result<Option<Book>, String>;
+
+    /// The generation of the data this PC holds.
+    fn generation(&self) -> Result<Generation, String>;
+
+    /// Counts the data this PC holds as `generation`, unless it is a later one already. A PC
+    /// does so when it joins another, as the two then put their data together.
+    fn adopt(&self, generation: &Generation) -> Result<(), String>;
 
     /// The invite this PC handed out, while there is one.
     fn invite(&self) -> Option<Invite>;
@@ -55,6 +63,7 @@ pub trait Keep: Send + Sync + std::fmt::Debug {
 #[derive(Debug, Default)]
 pub struct KeptInMemory {
     book: Mutex<Book>,
+    generation: Mutex<Generation>,
     invite: Mutex<Option<Invite>>,
     seen: Mutex<Seen>,
 }
@@ -67,6 +76,18 @@ impl Keep for KeptInMemory {
     fn edit_book(&self, edit: &mut dyn FnMut(&mut Book) -> bool) -> Result<Option<Book>, String> {
         let mut book = self.book.lock().expect("unpoisoned");
         Ok(edit(&mut book).then(|| book.clone()))
+    }
+
+    fn generation(&self) -> Result<Generation, String> {
+        Ok(self.generation.lock().expect("unpoisoned").clone())
+    }
+
+    fn adopt(&self, generation: &Generation) -> Result<(), String> {
+        let mut ours = self.generation.lock().expect("unpoisoned");
+        if *generation > *ours {
+            ours.clone_from(generation);
+        }
+        Ok(())
     }
 
     fn invite(&self) -> Option<Invite> {

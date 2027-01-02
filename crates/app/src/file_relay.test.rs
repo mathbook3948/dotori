@@ -110,6 +110,7 @@ async fn pair_over(name: &str, rate: Option<usize>) -> (Pc, Pc) {
         name: a_config.name.clone(),
         address: None,
         window: false,
+        generation: None,
     };
     let address = b.linked.hub.listening().expect("listening").to_string();
     let address = match rate {

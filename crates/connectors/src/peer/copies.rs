@@ -242,6 +242,24 @@ impl Copies {
             .await;
     }
 
+    /// Whether this PC holds every record the PC with `key` last said it holds. It does not know
+    /// before that PC said so.
+    pub async fn holds_all_of(&self, key: &str) -> bool {
+        let Ok(ours) = self.store.marks().await else {
+            return false;
+        };
+        self.others
+            .lock()
+            .expect("unpoisoned")
+            .get(key)
+            .is_some_and(|other| {
+                other
+                    .marks
+                    .iter()
+                    .all(|(device, mark)| ours.get(device) >= Some(mark))
+            })
+    }
+
     async fn tell_marks(&self, key: &str, stuck: bool) {
         match self.store.marks().await {
             Ok(marks) => {

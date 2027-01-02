@@ -896,6 +896,7 @@ mod linked {
             name: a.to_owned(),
             address: None,
             window: false,
+            generation: None,
         };
         let address = b_pc.linked.hub.listening().expect("listening").to_string();
         join(

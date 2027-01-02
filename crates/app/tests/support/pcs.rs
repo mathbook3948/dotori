@@ -102,6 +102,7 @@ pub async fn join_through(address: &str, first: &Path, later: &Path) {
         name: String::from("later"),
         address: None,
         window: false,
+        generation: None,
     };
     let book = KeptInMemory::default();
     let peer = join(&joining, &hello, &code, &code.addresses, &book)
