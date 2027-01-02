@@ -1,7 +1,7 @@
 import { useWide } from "../room";
+import { perScheme } from "../perScheme";
 import {
   palettes,
-  perScheme,
   raised,
   rounded,
   size,

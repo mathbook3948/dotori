@@ -1,8 +1,8 @@
 import { StyleSheet } from "react-native";
+import { perScheme } from "../perScheme";
 import {
   inkOn,
   palettes,
-  perScheme,
   rounded,
   size,
   soft,

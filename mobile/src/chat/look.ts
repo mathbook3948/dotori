@@ -5,12 +5,12 @@ import {
 import { Platform, StyleSheet, type ViewStyle } from "react-native";
 import { moves } from "../character/look";
 import { HEAD_BUTTON } from "../page/look";
+import { perScheme } from "../perScheme";
 import {
   inkOn,
   ownerMark,
   motion,
   palettes,
-  perScheme,
   soft,
   rounded,
   size,
