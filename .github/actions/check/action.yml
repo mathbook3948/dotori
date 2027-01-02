@@ -30,6 +30,13 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Keep what the tests write on the disk the work folder is on, as Windows' own temp folder is on a disk that stalls for seconds
+      if: runner.os == 'Windows' && inputs.rust != 'false'
+      shell: pwsh
+      run: |
+        $at = Join-Path $env:RUNNER_TEMP 'tests'
+        New-Item -ItemType Directory -Force $at | Out-Null
+        "TEMP=$at", "TMP=$at" | Add-Content $env:GITHUB_ENV
     - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
       with:
         cache_save: ${{ github.ref == 'refs/heads/main' && inputs.full == 'true' }}
