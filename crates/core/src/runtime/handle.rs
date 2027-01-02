@@ -269,7 +269,8 @@ impl Returns {
             topic,
             call,
             result,
-            ack,
+            record: false,
+            ack: Some(ack),
         })
         .await
     }

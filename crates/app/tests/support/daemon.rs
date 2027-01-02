@@ -264,8 +264,25 @@ pub fn steady_daemon(home: &Path) -> Child {
     daemon_renewing(home, "2000")
 }
 
-fn daemon_renewing(home: &Path, every_ms: &str) -> Child {
+/// Starts a daemon whose calls leave a command running after half a second.
+#[cfg(unix)]
+pub fn impatient_daemon(home: &Path) -> Child {
+    daemon_that_waits(home, "500")
+}
+
+/// Starts a daemon whose calls leave a command running after `ms` milliseconds.
+#[cfg(unix)]
+pub fn daemon_that_waits(home: &Path, ms: &str) -> Child {
     let mut daemon = program(home);
+    daemon.env("DOTORI_SHELL_PATIENCE_MS", ms);
+    for_tests(daemon, home, "500")
+}
+
+fn daemon_renewing(home: &Path, every_ms: &str) -> Child {
+    for_tests(program(home), home, every_ms)
+}
+
+fn for_tests(mut daemon: Command, home: &Path, every_ms: &str) -> Child {
     daemon
         .env("DOTORI_LEASE_RENEW_MS", every_ms)
         .env("DOTORI_TEST_WITHOUT_TRAY", "1")

@@ -12,7 +12,9 @@ use crate::message::Address;
 use crate::message::Content;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
+use crate::tool::Running;
 use crate::tool::ToolCall;
+use crate::tool::ToolCallId;
 
 /// The closed set of things the agent asks the world to do.
 /// Anything with a result comes back as an `Event` carrying the same id.
@@ -53,6 +55,12 @@ pub(crate) enum Effect {
         run: ToolRunId,
         call: ToolCall,
         origin: Option<Origin>,
+    },
+    /// Waits for the end of what `call` left running, which comes back as `Event::ReturnedLate`.
+    AwaitEnd {
+        topic: Option<String>,
+        call: ToolCallId,
+        running: Running,
     },
     SpawnSubSession {
         topic: Option<String>,

@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::tool::basic::BasicTools;
+use dotori_connectors::tool::basic::Commands;
 use dotori_connectors::tool::basic::Files;
 use dotori_connectors::tool::basic::WithBasic;
 use dotori_connectors::tool::document::Documents;
@@ -94,6 +95,8 @@ impl Place {
             basic: BasicTools {
                 folder: self.folder.join("work"),
                 limit: Duration::from_secs(10),
+                patience: Duration::from_secs(30),
+                commands: Commands::default(),
                 hidden_env: Vec::new(),
                 reach: Reach::new(None, &Bases::default()),
                 sandbox: None,

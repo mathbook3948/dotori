@@ -10,6 +10,7 @@ use dotori_core::llm::Model;
 use dotori_core::record::RecordStore;
 use dotori_core::runtime::Ports;
 use dotori_core::sub_session::SubSessionRunner;
+use dotori_core::tool::Ends;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::routine::Web;
 
@@ -39,6 +40,7 @@ use crate::outbound::Checked;
 use crate::outbound::Outbound;
 use crate::own_work::Counted;
 use crate::own_work::OwnWork;
+use crate::pc_tools::PcTools;
 use crate::room_cards::RoomCards;
 use crate::routines::KnownRuns;
 use crate::routines::OtherPcs;
@@ -72,6 +74,7 @@ pub(super) struct Turn {
     pub(super) sub_sessions: Arc<HandedOff>,
     pub(super) handoff: Arc<Handoff>,
     pub(super) linked: Option<Linked>,
+    pub(super) pc_tools: Arc<PcTools>,
     pub(super) outbound: Arc<Outbound>,
     pub(super) own_work: Arc<OwnWork>,
 }
@@ -172,6 +175,7 @@ impl Turn {
             channels,
             model: Arc::clone(&self.model),
             toolbox: Arc::new(OnDemand { rest: tools }),
+            ends: Arc::clone(&self.pc_tools) as Arc<dyn Ends>,
             sub_sessions: Arc::clone(&self.sub_sessions) as Arc<dyn SubSessionRunner>,
             records: Arc::clone(&self.records),
         }

@@ -38,6 +38,7 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_core::tool::Ends;
 use dotori_core::tool::Origin;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
@@ -725,8 +726,19 @@ impl Asking {
                 topic,
             });
         }
+        let ran = time::timeout(RUN_FOR, in_topic(topic.clone(), runs.run(call))).await;
+        let ran = match (ran, self.pcs.get()) {
+            (
+                Ok(Ok(ToolOutput {
+                    running: Some(running),
+                    ..
+                })),
+                Some(pcs),
+            ) => Ok(pcs.end_of(running).await),
+            (ran, _) => ran,
+        };
         let mut files = Vec::new();
-        let text = match time::timeout(RUN_FOR, in_topic(topic.clone(), runs.run(call))).await {
+        let text = match ran {
             Ok(Ok(mut output)) => {
                 files = std::mem::take(&mut output.attachments);
                 Told::from(output)

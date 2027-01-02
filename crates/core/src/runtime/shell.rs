@@ -41,6 +41,7 @@ use crate::runtime::inbox::ChannelInbox;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionRunner;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::Ends;
 use crate::tool::ToolError;
 use crate::tool::Toolbox;
 use crate::tool::asked_from;
@@ -67,6 +68,7 @@ pub(crate) struct Shell {
     outboxes: HashMap<ChannelId, mpsc::UnboundedSender<Delivery>>,
     model: Arc<dyn Model>,
     toolbox: Arc<dyn Toolbox>,
+    left_running: Arc<dyn Ends>,
     sub_sessions: Arc<dyn SubSessionRunner>,
     acks: Acks,
     tool_timeout: Duration,
@@ -168,6 +170,7 @@ impl Shell {
             outboxes,
             model: ports.model,
             toolbox: ports.toolbox,
+            left_running: ports.ends,
             sub_sessions: ports.sub_sessions,
             acks,
             tool_timeout,
@@ -360,7 +363,10 @@ impl Shell {
     fn take_last(&self, state: &mut AgentState, event: Event) {
         if !matches!(
             event,
-            Event::Received { .. } | Event::DeliveryDone { .. } | Event::ToolDone { .. }
+            Event::Received { .. }
+                | Event::DeliveryDone { .. }
+                | Event::ToolDone { .. }
+                | Event::ReturnedLate { record: true, .. }
         ) {
             return;
         }
@@ -551,6 +557,28 @@ impl Shell {
                         });
                     }),
                 ));
+            }
+            Effect::AwaitEnd {
+                topic,
+                call,
+                running,
+            } => {
+                let left_running = Arc::clone(&self.left_running);
+                let tx = self.tx.clone();
+                self.tasks.spawn(async move {
+                    let result = caught(|| left_running.end_of(running))
+                        .await
+                        .unwrap_or_else(|detail| Err(ToolError::new(detail)));
+                    let _ = tx
+                        .send(Event::ReturnedLate {
+                            topic,
+                            call,
+                            result,
+                            record: true,
+                            ack: None,
+                        })
+                        .await;
+                });
             }
             Effect::SpawnSubSession {
                 topic,

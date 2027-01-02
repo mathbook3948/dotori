@@ -9,6 +9,7 @@ use dotori_core::message::Sender;
 use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_core::tool::Running;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
@@ -119,6 +120,27 @@ fn a_request_that_waits_for_a_card_has_not_ended() {
         acted(vec![]),
     ];
     assert_eq!(at(&form), [0; 0]);
+}
+
+#[test]
+fn a_request_whose_command_still_runs_ends_only_after_the_command_did() {
+    let still_runs = ToolOutput {
+        running: Some(Running {
+            id: String::from("c1"),
+            pc: None,
+        }),
+        ..ToolOutput::from("still runs")
+    };
+    let mut entries = vec![
+        heard(0, TOPIC, PLACE),
+        acted(vec![calls("a", "run_shell")]),
+        returned("a", still_runs),
+        acted(vec![]),
+    ];
+    assert_eq!(at(&entries), [0; 0]);
+
+    entries.extend([returned("a", ToolOutput::from("done")), acted(vec![])]);
+    assert_eq!(at(&entries), [5]);
 }
 
 #[test]

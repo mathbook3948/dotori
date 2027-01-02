@@ -32,6 +32,7 @@ use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::Origin;
+use dotori_core::tool::Running;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -188,6 +189,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 }],
                 waits_for_owner: false,
                 next: None,
+                running: None,
             }),
         },
         Entry::ToolReturned {
@@ -197,6 +199,17 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 attachments: Vec::new(),
                 waits_for_owner: true,
                 next: Some(String::from("Do not mention the card.")),
+                running: None,
+            }),
+        },
+        Entry::ToolReturned {
+            call: ToolCallId::new("toolu_5"),
+            result: Ok(ToolOutput {
+                running: Some(Running {
+                    id: String::from("c1"),
+                    pc: Some(String::from("work-pc-key")),
+                }),
+                ..ToolOutput::from("the command still runs")
             }),
         },
         Entry::ToolReturned {

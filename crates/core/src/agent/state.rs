@@ -41,6 +41,8 @@ pub(crate) struct TopicState {
     pub(crate) summarizing: Summarizing,
     pub(crate) threads: Threads,
     pub(crate) sub_sessions: HashMap<SubSessionId, SubSessionSpec>,
+    /// The calls whose end is waited for, as they left something running.
+    pub(crate) awaited: HashSet<ToolCallId>,
     /// How many entries of `conversation` have already been handed to the record store.
     pub(crate) flushed: usize,
 }
@@ -53,6 +55,7 @@ impl Default for TopicState {
             summarizing: Summarizing::Idle,
             threads: Threads::default(),
             sub_sessions: HashMap::new(),
+            awaited: HashSet::new(),
             flushed: 0,
         }
     }

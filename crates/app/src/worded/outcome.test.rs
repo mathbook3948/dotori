@@ -78,6 +78,8 @@ fn a_shell_result_splits_into_how_it_ended_and_what_it_printed() {
         shell_shown(true, &fine).expect("read").status,
         ("성공했어요", Tone::Ok)
     );
+    let late = shell_shown(true, &format!("{fine}\nThis was command c1: make")).expect("read");
+    assert_eq!(late.streams, [("결과", String::from("dotori"))]);
 
     assert!(shell_shown(true, "sent to team@example.com").is_none());
 }

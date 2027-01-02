@@ -35,7 +35,9 @@ use crate::runtime::Ports;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionRunner;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::Ends;
 use crate::tool::Origin;
+use crate::tool::Running;
 use crate::tool::ToolCall;
 use crate::tool::ToolError;
 use crate::tool::ToolName;
@@ -260,6 +262,14 @@ pub(crate) fn idle_toolbox() -> Arc<dyn Toolbox> {
     Arc::new(FnToolbox(Box::new(|_| Box::pin(future::pending()))))
 }
 
+pub(crate) struct NeverEnds;
+
+impl Ends for NeverEnds {
+    fn end_of(&self, _: Running) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(future::pending())
+    }
+}
+
 pub(crate) fn idle_sub_sessions() -> Arc<dyn SubSessionRunner> {
     Arc::new(FnSubSessions(Box::new(|_| Box::pin(future::pending()))))
 }
@@ -270,6 +280,7 @@ pub(crate) fn ports(app: Arc<FakeChannel>, channels: Vec<Arc<dyn Channel>>) -> P
         channels,
         model: idle_model(),
         toolbox: idle_toolbox(),
+        ends: Arc::new(NeverEnds),
         sub_sessions: idle_sub_sessions(),
         records: Arc::new(MemoryStore::default()),
     }
