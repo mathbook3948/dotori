@@ -5,10 +5,12 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { browser } from "./browser";
 import { connectors } from "./connectors";
+import { Edges } from "./edges";
 import { notices } from "./notices";
 import { persona } from "./persona";
 import { speech } from "./speech";
 import { tint } from "./tint";
+import "./fitting";
 import { useWide } from "./room";
 import { vault } from "./vault";
 
@@ -53,24 +55,26 @@ export function Shell() {
   const voice = useSyncExternalStore(speech.subscribe, speech.snapshot);
   return (
     <GestureHandlerRootView key={voice.id} style={styles.root}>
-      <KeyboardProvider>
-        <Stack screenOptions={wide ? OVER : ALONE}>
-          <Stack.Screen name="index" listeners={chatSeen} />
-          <Stack.Screen name="fact" dangerouslySingular={eachFact} />
-          <Stack.Screen
-            name="browser"
-            options={ALONE}
-            listeners={browserHeld}
-          />
-          <Stack.Screen name="connect" options={ALONE} />
-          <Stack.Screen name="scan" options={ALONE} />
-          <Stack.Screen name="vault" listeners={vaultFocused} />
-          <Stack.Screen name="vault-item" listeners={vaultItemLeft} />
-          <Stack.Screen name="connectors" listeners={connectorsFocused} />
-          <Stack.Screen name="connector-item" listeners={connectorEditLeft} />
-          <Stack.Screen name="connector-form" listeners={connectorEditLeft} />
-        </Stack>
-      </KeyboardProvider>
+      <Edges>
+        <KeyboardProvider>
+          <Stack screenOptions={wide ? OVER : ALONE}>
+            <Stack.Screen name="index" listeners={chatSeen} />
+            <Stack.Screen name="fact" dangerouslySingular={eachFact} />
+            <Stack.Screen
+              name="browser"
+              options={ALONE}
+              listeners={browserHeld}
+            />
+            <Stack.Screen name="connect" options={ALONE} />
+            <Stack.Screen name="scan" options={ALONE} />
+            <Stack.Screen name="vault" listeners={vaultFocused} />
+            <Stack.Screen name="vault-item" listeners={vaultItemLeft} />
+            <Stack.Screen name="connectors" listeners={connectorsFocused} />
+            <Stack.Screen name="connector-item" listeners={connectorEditLeft} />
+            <Stack.Screen name="connector-form" listeners={connectorEditLeft} />
+          </Stack>
+        </KeyboardProvider>
+      </Edges>
     </GestureHandlerRootView>
   );
 }

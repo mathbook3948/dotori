@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { SAMPLE_COMPUTER, SAMPLE_VERSION } from "../src/link/samplesettings";
+import { tokens } from "../src/theme.gen";
 import { wordsFor } from "../src/words";
 import { drawnAs } from "../tools/touch";
 import { build, start, type Web } from "../tools/web";
@@ -327,4 +328,36 @@ test("a row that has run behind the page head still takes a press", async () => 
   );
   await page.mouse.click(box.x + box.width / 2, middle);
   await page.getByTestId("setting-page").waitFor();
+});
+
+test("a page with a look of its own is never drawn in the device's before the app starts", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/",
+    { scheme: "light", scale: 1 },
+    async (page) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("dotori.tint", "acorn dark");
+        const seen = new MutationObserver(() => {
+          if (document.getElementById("root") !== null) {
+            seen.disconnect();
+            const { backgroundColor, colorScheme } = getComputedStyle(
+              document.body,
+            );
+            Reflect.set(globalThis, "first", [backgroundColor, colorScheme]);
+          }
+        });
+        seen.observe(document, { childList: true, subtree: true });
+      });
+    },
+  );
+  const first: unknown = await page.evaluate(() =>
+    Reflect.get(globalThis, "first"),
+  );
+  expect(first).toEqual([
+    Bun.color(tokens.colors.acorn.dark.canvas, "rgb"),
+    "dark",
+  ]);
 });
