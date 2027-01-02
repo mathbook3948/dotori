@@ -226,6 +226,8 @@ mod native {
     use std::process::Stdio;
     use std::sync::Mutex;
     use std::sync::MutexGuard;
+    #[cfg(target_os = "macos")]
+    use std::sync::mpsc;
     use std::time::Duration;
     use std::time::Instant;
 
@@ -243,6 +245,9 @@ mod native {
     use dotori_desktop::Window;
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../desktop/fixtures");
+
+    #[cfg(target_os = "macos")]
+    const OPENS: Duration = Duration::from_secs(120);
 
     static SCREEN: Mutex<()> = Mutex::new(());
 
@@ -263,7 +268,7 @@ mod native {
     fn fixture(title: &str, args: &[&str]) -> Fixture {
         let screen = locked(&SCREEN);
         Fixture {
-            _app: WindowApp(started(title, args)),
+            _app: started(title, args),
             _screen: screen,
         }
     }
@@ -278,7 +283,7 @@ mod native {
     }
 
     #[cfg(target_os = "windows")]
-    fn started(title: &str, args: &[&str]) -> Child {
+    fn started(title: &str, args: &[&str]) -> WindowApp {
         let program = std::env::temp_dir().join(format!("{title}.exe"));
         let built = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command"])
@@ -290,43 +295,56 @@ mod native {
             .status()
             .expect("PowerShell runs");
         assert!(built.success(), "the test window builds");
-        Command::new(program)
-            .arg(title)
-            .args(args)
-            .spawn()
-            .expect("the test window starts")
+        WindowApp(
+            Command::new(program)
+                .arg(title)
+                .args(args)
+                .spawn()
+                .expect("the test window starts"),
+        )
     }
 
     #[cfg(target_os = "macos")]
-    fn started(title: &str, args: &[&str]) -> Child {
-        let mut app = Command::new("osascript")
-            .args(["-l", "JavaScript", &format!("{FIXTURES}/window.js"), title])
-            .args(args)
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("the test window starts");
-        let mut said = String::new();
-        BufReader::new(app.stdout.take().expect("piped"))
-            .read_line(&mut said)
+    fn started(title: &str, args: &[&str]) -> WindowApp {
+        let mut app = WindowApp(
+            Command::new("osascript")
+                .args(["-l", "JavaScript", &format!("{FIXTURES}/window.js"), title])
+                .args(args)
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("the test window starts"),
+        );
+        let output = app.0.stdout.take().expect("piped");
+        let (says, said) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let read = BufReader::new(output).read_line(&mut line);
+            let _ = says.send(read.map(|_| line));
+        });
+        let line = said
+            .recv_timeout(OPENS)
+            .expect("the test window neither opened nor ended")
             .expect("read from the test window");
-        assert_eq!(said, "shown\n", "the test window opens");
+        assert_eq!(line, "shown\n", "the test window opens");
         app
     }
 
     fn listed(helper: &Helper, title: &str) -> Window {
         let started = Instant::now();
         loop {
-            match helper.ask(&Request::List) {
+            let titles: Vec<String> = match helper.ask(&Request::List) {
                 Answer::Windows(windows) => {
-                    if let Some(window) = windows.into_iter().find(|window| window.title == title) {
-                        return window;
+                    if let Some(window) = windows.iter().find(|window| window.title == title) {
+                        return window.clone();
                     }
+                    windows.into_iter().map(|window| window.title).collect()
                 }
                 other => panic!("the windows are not listed: {other:?}"),
-            }
+            };
+            let waited = started.elapsed();
             assert!(
-                started.elapsed() < Duration::from_secs(30),
-                "the window shows up in the list"
+                waited < Duration::from_secs(30),
+                "the window shows up in the list: {waited:?} passed, and the list has {titles:?}"
             );
             std::thread::sleep(Duration::from_millis(200));
         }
@@ -587,7 +605,7 @@ mod native {
         let helper = helper();
         let back = listed(&helper, &back_title);
 
-        let _front = WindowApp(started(&front_title, &["normal"]));
+        let _front = started(&front_title, &["normal"]);
         let front = listed(&helper, &front_title);
         let front_summary = read(&helper, &front);
 
@@ -629,7 +647,7 @@ mod native {
             opened.text
         );
 
-        let _top = WindowApp(started(&top_title, &[]));
+        let _top = started(&top_title, &[]);
         let top = listed(&helper, &top_title);
         let _ = read(&helper, &top);
         let blocked = answered(
