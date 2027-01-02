@@ -3,6 +3,7 @@ import { moves } from "../character/look";
 import {
   feature,
   palettes,
+  perScheme,
   rounded,
   size,
   soft,
@@ -225,6 +226,6 @@ function sheet(scheme: Scheme) {
   });
 }
 
-export const sheets = { light: sheet("light"), dark: sheet("dark") };
+export const sheets = perScheme(sheet);
 
 export type Sheet = (typeof sheets)["light"];

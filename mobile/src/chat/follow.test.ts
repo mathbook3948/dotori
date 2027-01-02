@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Line } from "../link/link";
 import type { Item } from "./store";
 import {
+  SHOWN_FIRST,
   beginSteer,
   createTrack,
   endDrag,
@@ -12,6 +13,7 @@ import {
   jumpToQuoted,
   loadOlder,
   mayLoadOlder,
+  shownFirst,
   sliceItems,
   topAfter,
   type ScrollPort,
@@ -112,7 +114,7 @@ test("new content while the finger holds the list catches up once released", () 
 
 test("loadOlder expands the visible window and jumpToQuoted seeks into it", () => {
   const items = itemsOf(80);
-  const { from, shownItems } = sliceItems(items, null);
+  const { from, shownItems } = sliceItems(items, null, 60);
   expect(from).toBeGreaterThan(0);
 
   const track = createTrack();
@@ -172,8 +174,17 @@ test("an empty conversation has arrived once the bars over and under it are meas
 
 test("what comes below a shown conversation keeps its window, and a long absence starts it at the end", () => {
   const items = itemsOf(300);
-  expect(topAfter(items, null)).toBe("l241");
-  expect(topAfter(items, "l200")).toBe("l200");
-  expect(topAfter(items, "l100")).toBe("l241");
-  expect(topAfter(items, "gone")).toBe("l241");
+  expect(topAfter(items, null, 60)).toBe("l241");
+  expect(topAfter(items, "l200", 60)).toBe("l200");
+  expect(topAfter(items, "l100", 60)).toBe("l241");
+  expect(topAfter(items, "gone", 60)).toBe("l241");
+});
+
+test("a conversation opens with the lines a window can show, and never more than an opening holds", () => {
+  const items = itemsOf(300);
+  const first = shownFirst(852);
+  expect(first).toBeGreaterThan(20);
+  expect(first).toBeLessThan(SHOWN_FIRST);
+  expect(sliceItems(items, null, first).shownItems).toHaveLength(first);
+  expect(shownFirst(4000)).toBe(SHOWN_FIRST);
 });

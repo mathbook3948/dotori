@@ -6,6 +6,7 @@ export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
 export const SHOWN_FIRST = 60;
 export const SHOWN_MORE = 60;
+const LEAST_ROW = 32;
 
 export type ScrollTrack = {
   following: boolean;
@@ -58,23 +59,27 @@ export function createTrack(): ScrollTrack {
   };
 }
 
+export function shownFirst(height: number): number {
+  return Math.min(SHOWN_FIRST, Math.ceil(height / LEAST_ROW));
+}
+
 export function topAfter(
   items: readonly Item[],
   top: string | null,
+  first: number,
 ): string | null {
   const at = items.findIndex((item) => item.id === top);
   const near = at >= 0 && items.length - at <= SHOWN_FIRST + SHOWN_MORE;
-  return near
-    ? top
-    : (items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
+  return near ? top : (items[Math.max(0, items.length - first)]?.id ?? null);
 }
 
 export function sliceItems(
   items: readonly Item[],
   top: string | null,
+  first: number,
 ): { readonly from: number; readonly shownItems: readonly Item[] } {
   const kept = top === null ? -1 : items.findIndex((item) => item.id === top);
-  const from = kept >= 0 ? kept : Math.max(0, items.length - SHOWN_FIRST);
+  const from = kept >= 0 ? kept : Math.max(0, items.length - first);
   return {
     from,
     shownItems: from === 0 ? items : items.slice(from),

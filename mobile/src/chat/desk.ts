@@ -1,6 +1,7 @@
 import { useWide } from "../room";
 import {
   palettes,
+  perScheme,
   raised,
   rounded,
   size,
@@ -373,7 +374,7 @@ export function deskMenu(rows: number) {
   };
 }
 
-const desks = { light: desk("light"), dark: desk("dark") };
+const desks = perScheme(desk);
 
 export function useSheet(): Sheet {
   const scheme = useScheme();

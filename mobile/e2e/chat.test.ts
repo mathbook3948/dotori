@@ -2049,11 +2049,17 @@ test("a record the PC sends again after the link dropped stays shown at its late
   expect(await inView(page, last)).toBe(true);
   const frames = await framesOf(page);
   const since = frames.slice(frames.findIndex((frame) => frame.shown));
-  const first = since[0]?.lines ?? 0;
-  expect(first).toBeGreaterThan(0);
+  const grown = steps(since.map((frame) => frame.lines));
+  expect(grown[0]).toBeGreaterThan(0);
+  expect(grown[0]).toBeLessThan(SHOWN_FIRST);
+  expect(grown.at(-1)).toBeGreaterThanOrEqual(SHOWN_FIRST);
   expect(since.filter((frame) => !frame.shown)).toEqual([]);
   expect(since.filter((frame) => frame.left > 2)).toEqual([]);
-  expect(since.filter((frame) => frame.lines !== first)).toEqual([]);
+  expect(
+    grown
+      .slice(1)
+      .filter((lines, at) => lines - (grown[at] ?? 0) !== OLDER_FILLED),
+  ).toEqual([]);
 }, 20_000);
 
 test("lines the PC took while the link was down show in one step, never scrolled through", async () => {
@@ -2085,9 +2091,17 @@ test("lines the PC took while the link was down show in one step, never scrolled
   expect(since.length).toBeGreaterThan(0);
   expect(since.filter((frame) => !frame.shown)).toEqual([]);
   const grown = steps(since.map((frame) => frame.lines));
-  expect(grown).toEqual([SHOWN_FIRST, SHOWN_FIRST + 40]);
+  const added = grown.map((lines, at) => lines - (grown[at - 1] ?? 0));
+  expect(added[0]).toBeLessThan(SHOWN_FIRST);
+  expect(added.slice(1).filter((lines) => lines % OLDER_FILLED !== 0)).toEqual(
+    [],
+  );
+  expect(Math.max(...added.slice(1))).toBeGreaterThanOrEqual(40);
+  expect(grown.at(-1)).toBeGreaterThanOrEqual(SHOWN_FIRST + 40);
   expect(passed.size).toBeLessThan(2);
 }, 20_000);
+
+const OLDER_FILLED = 20;
 
 function steps<T>(values: readonly T[]): readonly T[] {
   return values.filter((value, index) => value !== values[index - 1]);
@@ -2249,9 +2263,13 @@ async function unanchored(page: Page): Promise<void> {
 
 async function thrownUp(page: Page) {
   const list = page.getByTestId("lines");
-  while ((await list.evaluate((node) => node.scrollTop)) === 0) {
+  while (
+    (await list.count()) !== 1 ||
+    (await list.evaluate((node) => node.scrollTop)) === 0
+  ) {
     await Bun.sleep(20);
   }
+  const oldest = await page.getByTestId("line").first().elementHandle();
   const first = await page.getByTestId("line").count();
   const before = await list.evaluate((node) => {
     node.scrollTop = 0;
@@ -2262,7 +2280,7 @@ async function thrownUp(page: Page) {
     await Bun.sleep(20);
   }
   await Bun.sleep(300);
-  return before ?? 0;
+  return ((await oldest?.boundingBox())?.y ?? 0) - (before ?? 0);
 }
 
 const OLDEST_SHOWN = "241. 내일 아침 일곱 시에 깨워 줄래?";
@@ -2280,11 +2298,8 @@ for (const [browser, before] of [
       { scheme: "light", scale: 1 },
       before,
     );
-    const top = saying(page, OLDEST_SHOWN);
-    await top.waitFor({ state: "attached" });
-    const was = await thrownUp(page);
-    const moved = ((await top.boundingBox())?.y ?? 0) - was;
-    expect(Math.abs(moved)).toBeLessThanOrEqual(2);
+    expect(Math.abs(await thrownUp(page))).toBeLessThanOrEqual(2);
+    expect(Math.abs(await thrownUp(page))).toBeLessThanOrEqual(2);
   }, 20_000);
 }
 

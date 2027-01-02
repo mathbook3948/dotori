@@ -2,6 +2,7 @@ import { StyleSheet } from "react-native";
 import {
   inkOn,
   palettes,
+  perScheme,
   rounded,
   spacing,
   typography,
@@ -298,7 +299,4 @@ function sheet(scheme: Scheme) {
   });
 }
 
-export const entrySheets = {
-  light: sheet("light"),
-  dark: sheet("dark"),
-};
+export const entrySheets = perScheme(sheet);
