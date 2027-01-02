@@ -24,6 +24,7 @@ use dotori_core::record::Record;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::Origin;
+use dotori_core::tool::Running;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -70,6 +71,8 @@ enum EntryForm {
         waits_for_owner: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        running: Option<RunningForm>,
     },
     #[serde(rename = "sub_task_returned")]
     SubSessionReturned {
@@ -119,6 +122,13 @@ enum EntryForm {
         message: String,
         facts: Vec<String>,
     },
+}
+
+#[derive(Serialize, Deserialize)]
+struct RunningForm {
+    id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pc: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -393,6 +403,16 @@ fn entry_form(entry: &Entry) -> EntryForm {
             next: match result {
                 Ok(output) => output.next.clone(),
                 Err(error) => error.next.clone(),
+            },
+            running: match result {
+                Ok(ToolOutput {
+                    running: Some(Running { id, pc }),
+                    ..
+                }) => Some(RunningForm {
+                    id: id.clone(),
+                    pc: pc.clone(),
+                }),
+                _ => None,
             },
         },
         Entry::SubSessionReturned {
@@ -688,6 +708,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             attachments,
             waits_for_owner,
             next,
+            running,
         } => Entry::ToolReturned {
             call: ToolCallId::new(call),
             result: match result {
@@ -699,6 +720,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                         .collect(),
                     waits_for_owner,
                     next,
+                    running: running.map(|RunningForm { id, pc }| Running { id, pc }),
                 }),
                 OutcomeForm::Failed(detail) => Err(ToolError { detail, next }),
             },

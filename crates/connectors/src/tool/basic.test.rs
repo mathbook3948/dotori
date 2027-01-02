@@ -32,6 +32,8 @@ fn tools() -> (WithBasic, PathBuf) {
             documents: no_parser(),
             folder: folder.join("work"),
             limit: Duration::from_secs(5),
+            patience: Duration::from_secs(5),
+            commands: Commands::default(),
             hidden_env: vec![String::from("DOTORI_TEST_SECRET")],
             reach: Reach::new(
                 Some(Private {
@@ -285,6 +287,8 @@ async fn other_tools_pass_through_and_the_basic_ones_come_first() {
             WRITE_FILE,
             EDIT_FILE,
             RUN_SHELL,
+            READ_COMMAND,
+            STOP_COMMAND,
             "fetch_url"
         ]
     );
@@ -862,4 +866,159 @@ async fn a_command_that_names_what_the_vault_lacks_does_not_run() {
         .await;
     }
     assert!(!folder.join("work/made.txt").exists());
+}
+
+const IMPATIENT: Duration = Duration::from_millis(300);
+
+fn impatient() -> (WithBasic, PathBuf) {
+    let (mut tools, folder) = tools();
+    tools.basic.patience = IMPATIENT;
+    (tools, folder)
+}
+
+async fn left_going(tools: &WithBasic, input: Value) -> (ToolOutput, String) {
+    let output = tools
+        .basic
+        .run_going_on(&call(RUN_SHELL, &input))
+        .await
+        .expect("ran");
+    let id = output.running.clone().expect("goes on").id;
+    (output, id)
+}
+
+fn waits_then_says_done() -> &'static str {
+    if cfg!(windows) {
+        "echo begun& ping -n 3 127.0.0.1 >nul& echo done"
+    } else {
+        "echo begun; sleep 1.5; echo done"
+    }
+}
+
+#[tokio::test]
+async fn a_long_command_goes_on_past_its_call_and_past_the_limit_and_its_end_is_heard_later() {
+    let (mut tools, _) = impatient();
+    tools.basic.limit = IMPATIENT;
+
+    let input = json!({ "command": waits_then_says_done(), "seconds": 1500 });
+    let (output, id) = left_going(&tools, input).await;
+
+    assert!(!output.text.contains("done"), "{}", output.text);
+    assert!(output.next.is_some_and(|next| next.contains(&id)));
+    let running = run(&tools, READ_COMMAND, json!({})).await.expect("listed");
+    assert!(running.contains(&id), "{running}");
+    for _ in 0..2 {
+        let end = tools.basic.commands.end_of(&id).await.expect("ended");
+        assert!(end.contains("exit code: 0"), "{end}");
+        assert!(end.contains("begun") && end.contains("done"), "{end}");
+    }
+    let running = run(&tools, READ_COMMAND, json!({})).await.expect("listed");
+    assert_eq!(running, "no command runs there now");
+}
+
+#[tokio::test]
+async fn a_command_that_ends_soon_leaves_nothing_to_wait_for() {
+    let (tools, _) = tools();
+
+    let input = json!({ "command": "echo quick" });
+    let output = tools.basic.run_going_on(&call(RUN_SHELL, &input)).await;
+
+    let output = output.expect("ran");
+    assert_eq!(output.running, None);
+    assert!(output.text.contains("quick"), "{}", output.text);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_that_goes_on_is_stopped_once_it_ran_as_long_as_asked() {
+    let (tools, _) = impatient();
+
+    let input = json!({ "command": "echo begun; sleep 30", "seconds": 1 });
+    let (_, id) = left_going(&tools, input).await;
+
+    let end = tools.basic.commands.end_of(&id).await;
+    let end = ToolError::from(end.expect_err("stopped")).detail;
+    assert!(end.contains("did not finish in 1 seconds"), "{end}");
+    assert!(end.contains("begun"), "{end}");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_command_that_goes_on_is_read_and_stopped_with_its_children() {
+    let (tools, _) = impatient();
+    let input = json!({ "command": "sleep 30 & echo child $!; wait" });
+    let (_, id) = left_going(&tools, input).await;
+
+    let read = run(&tools, READ_COMMAND, json!({ "id": id })).await;
+    let read = read.expect("read");
+    let child = read
+        .split_whitespace()
+        .skip_while(|word| *word != "child")
+        .nth(1)
+        .expect("its output so far");
+    run(&tools, STOP_COMMAND, json!({ "id": id }))
+        .await
+        .expect("stopped");
+
+    assert_eq!(dotori_testing::left_running(child), None);
+    let end = tools.basic.commands.end_of(&id).await;
+    let end = ToolError::from(end.expect_err("stopped")).detail;
+    assert!(end.contains("stopped on request"), "{end}");
+}
+
+#[tokio::test]
+async fn a_command_of_an_earlier_dotori_is_told_as_ended_and_not_waited_for() {
+    let (tools, _) = tools();
+
+    let end = tools.basic.commands.end_of("gone").await;
+    assert!(ToolError::from(end.expect_err("unknown")).next.is_some());
+    for name in [READ_COMMAND, STOP_COMMAND] {
+        refused(&tools, name, json!({ "id": "gone" })).await;
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_that_goes_on_never_shows_a_secret() {
+    let (tools, _) = impatient();
+    let input = json!({
+        "command": "echo got $DB_PASSWORD; sleep 1; echo again $DB_PASSWORD",
+        "purpose": "p",
+        "vault": { "DB_PASSWORD": "shop db" }
+    });
+    let (output, id) = left_going(&tools, input).await;
+    let read = run(&tools, READ_COMMAND, json!({ "id": id })).await;
+    let end = tools.basic.commands.end_of(&id).await.expect("ended");
+
+    for said in [output.text, read.expect("read"), end] {
+        assert!(said.contains("got [secret]"), "{said}");
+        assert!(!said.contains("tulip"), "{said}");
+    }
+    assert!(!format!("{:?}", tools.basic.commands).contains("tulip"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_stops_with_dotori_and_one_a_call_waits_for_once_the_wait_is_over() {
+    let (tools, _) = impatient();
+    let (_, id) = left_going(&tools, json!({ "command": "echo first; sleep 30" })).await;
+    let second = call(RUN_SHELL, &json!({ "command": "echo second; sleep 30" }));
+    let quick = call(RUN_SHELL, &json!({ "command": "sleep 0.1; echo quick" }));
+
+    let (second, quick, ()) = tokio::join!(
+        tools.basic.run_going_on(&second),
+        tools.basic.run_going_on(&quick),
+        async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            tools.basic.commands.end_with_dotori().await;
+        }
+    );
+
+    assert!(quick.expect("ran").text.contains("quick"));
+    let second = second.expect_err("stopped").detail;
+    let first = tools.basic.commands.end_of(&id).await;
+    let first = ToolError::from(first.expect_err("stopped")).detail;
+    for (said, wrote) in [(first, "first"), (second, "second")] {
+        assert!(said.contains("dotori on that PC quit"), "{said}");
+        assert!(said.contains(wrote), "{said}");
+    }
 }

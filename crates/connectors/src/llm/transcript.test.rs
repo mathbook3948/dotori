@@ -1752,6 +1752,7 @@ fn pictured(id: &str, path: &str) -> Entry {
             attachments: vec![file_at(path, Some(ImageFormat::Png), None)],
             waits_for_owner: false,
             next: None,
+            running: None,
         }),
     }
 }

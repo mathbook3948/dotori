@@ -11,6 +11,7 @@ use std::time::SystemTime;
 use dotori_connectors::channel::app::Decision;
 use dotori_connectors::channel::told_about;
 use dotori_connectors::record::sqlite::SqliteStore;
+use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::AskedCard;
 use dotori_core::conversation::CardStep;
@@ -141,6 +142,8 @@ type Connector = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 type PcNamed = Box<dyn Fn(&str) -> Option<KnownPc> + Send + Sync>;
 type Words = Box<dyn Fn(ToolCall) -> BoxFuture<'static, ToolCall> + Send + Sync>;
 
+type KeyOf = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// Where the steps of the cards are kept, and what lets a kept card wait again.
 pub(crate) struct Book {
     pub(crate) store: SqliteStore,
@@ -151,6 +154,8 @@ pub(crate) struct Book {
     pub(crate) main: Box<dyn Fn() -> bool + Send + Sync>,
     /// Whether the PC with this key is linked now.
     pub(crate) reached: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    /// The key of the PC whose records name it this.
+    pub(crate) key_of: KeyOf,
     /// The PC with this name now.
     pub(crate) pc_named: PcNamed,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
@@ -179,6 +184,7 @@ struct Known {
     asked_ms: i64,
     posted: Vec<CardStep>,
     answered: Option<(bool, bool)>,
+    answered_on: Option<String>,
     done: Option<String>,
     told: bool,
     turns: i32,
@@ -205,7 +211,12 @@ pub(super) enum Turn {
 
 fn known(steps: Vec<Marked>, own: Option<&str>) -> BTreeMap<u64, Known> {
     let mut cards = BTreeMap::<u64, Known>::new();
-    for Marked { record, here, .. } in steps {
+    for Marked {
+        record,
+        here,
+        device,
+    } in steps
+    {
         let at_ms = ms(record.at);
         match record.entry {
             Entry::Card(step) => {
@@ -217,7 +228,10 @@ fn known(steps: Vec<Marked>, own: Option<&str>) -> BTreeMap<u64, Known> {
                         card.asked = Some((asked, record.topic, here));
                     }
                     CardStep::Posted { .. } => card.posted.push(step),
-                    CardStep::Answered { ok, .. } => card.answered = Some((ok, here)),
+                    CardStep::Answered { ok, .. } => {
+                        card.answered = Some((ok, here));
+                        card.answered_on = device;
+                    }
                     CardStep::Done { text, .. } => card.done = Some(text),
                     CardStep::Passed { to, .. } => {
                         card.turns += i32::from(own == Some(to.as_str())) - i32::from(here);
@@ -706,20 +720,35 @@ impl Asking {
         }
     }
 
+    async fn answered_on(&self, id: u64) -> Option<String> {
+        let book = self.book.get()?;
+        let device = book.known().await.remove(&id)?.answered_on?;
+        (book.key_of)(&device)
+    }
+
+    async fn while_reached(&self, pc: &str) {
+        loop {
+            time::sleep(LOOK_EVERY).await;
+            if !self.book.get().is_some_and(|book| (book.reached)(pc)) {
+                return;
+            }
+        }
+    }
+
     fn await_end(self: &Arc<Self>, unknown: Outcome, on: Option<String>) {
         let id = unknown.id;
+        let runs_long = unknown.tool == RUN_SHELL;
         locked(&self.abroad).insert(id, unknown);
         let asking = Arc::clone(self);
         tokio::spawn(async move {
             match on {
-                None => time::sleep(RUN_FOR + END_ARRIVES).await,
-                Some(pc) => loop {
-                    time::sleep(LOOK_EVERY).await;
-                    let reached = asking.book.get().is_some_and(|book| (book.reached)(&pc));
-                    if !reached {
-                        break;
+                None => {
+                    time::sleep(RUN_FOR + END_ARRIVES).await;
+                    if runs_long && let Some(pc) = asking.answered_on(id).await {
+                        asking.while_reached(&pc).await;
                     }
-                },
+                }
+                Some(pc) => asking.while_reached(&pc).await,
             }
             asking.end_abroad(id, None);
         });

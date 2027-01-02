@@ -4,6 +4,7 @@ use crate::agent::event::Beside;
 use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::sub_session::SubSessionOutcome;
+use crate::tool::Running;
 use crate::tool::Told;
 use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
@@ -103,7 +104,7 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
             Entry::ToolReturned { call, result } => made(conversation, call)
                 .filter(|(index, _)| {
                     reply.is_some_and(|(last, _, _)| *index == last)
-                        || (!is_cut_off(result) && was_cut_off(conversation, call))
+                        || (!is_cut_off(result) && came_late(conversation, call))
                 })
                 .is_some_and(|(_, made)| match result {
                     Ok(output) => !output.waits_for_owner && !toolbox.waits_for_owner(made),
@@ -123,7 +124,12 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
     reply.is_some_and(|(index, _, answered)| {
         conversation[answered.min(index)..index]
             .iter()
-            .any(|entry| matches!(entry, Entry::SubSessionReturned { .. }))
+            .any(|entry| {
+                matches!(
+                    entry,
+                    Entry::SubSessionReturned { .. } | Entry::ToolReturned { .. }
+                )
+            })
     })
 }
 
@@ -137,19 +143,48 @@ fn closed_before(outcome: &SubSessionOutcome) -> bool {
     matches!(outcome, SubSessionOutcome::Failed(why) if JOBS_CLOSED_BEFORE.contains(&why.as_str()))
 }
 
-/// Whether all that is known of `call` is that dotori stopped while it ran.
+/// Whether more may come of `call`: all that is known of it is that dotori stopped while it ran,
+/// or that it left something running.
 pub(crate) fn still_unknown(conversation: &[Entry], call: &ToolCallId) -> bool {
-    let Some((made, _)) = made(conversation, call) else {
-        return false;
-    };
-    let mut results = conversation[made..].iter().filter_map(|entry| match entry {
-        Entry::ToolReturned { call: done, result } if done == call => Some(result),
-        _ => None,
-    });
-    matches!((results.next(), results.next()), (Some(result), None) if is_cut_off(result))
+    last_result(conversation, call).is_some_and(|result| !is_last(result))
 }
 
-fn made<'a>(conversation: &'a [Entry], call: &ToolCallId) -> Option<(usize, &'a ToolCall)> {
+/// The latest result of `call` in `conversation`.
+pub(crate) fn last_result<'a>(
+    conversation: &'a [Entry],
+    call: &ToolCallId,
+) -> Option<&'a Result<ToolOutput, ToolError>> {
+    let (made, _) = made(conversation, call)?;
+    conversation[made..]
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::ToolReturned { call: done, result } if done == call => Some(result),
+            _ => None,
+        })
+}
+
+/// What the calls of `conversation` left running and no end is known of, each with its call.
+pub(crate) fn left_running(conversation: &[Entry]) -> Vec<(ToolCallId, Running)> {
+    let mut left: Vec<(ToolCallId, Running)> = Vec::new();
+    for entry in conversation {
+        let Entry::ToolReturned { call, result } = entry else {
+            continue;
+        };
+        left.retain(|(open, _)| open != call);
+        if let Ok(output) = result
+            && let Some(running) = &output.running
+        {
+            left.push((call.clone(), running.clone()));
+        }
+    }
+    left
+}
+
+pub(crate) fn made<'a>(
+    conversation: &'a [Entry],
+    call: &ToolCallId,
+) -> Option<(usize, &'a ToolCall)> {
     conversation
         .iter()
         .enumerate()
@@ -168,9 +203,14 @@ pub(super) fn is_cut_off(result: &Result<ToolOutput, ToolError>) -> bool {
     matches!(result, Err(error) if error.detail == CUT_OFF_CALL)
 }
 
-fn was_cut_off(conversation: &[Entry], call: &ToolCallId) -> bool {
+fn is_last(result: &Result<ToolOutput, ToolError>) -> bool {
+    !is_cut_off(result) && !matches!(result, Ok(output) if output.running.is_some())
+}
+
+/// Whether a result of `call` in `conversation` left more to come, so one after it came late.
+pub(crate) fn came_late(conversation: &[Entry], call: &ToolCallId) -> bool {
     conversation.iter().any(
-        |entry| matches!(entry, Entry::ToolReturned { call: done, result } if done == call && is_cut_off(result)),
+        |entry| matches!(entry, Entry::ToolReturned { call: done, result } if done == call && !is_last(result)),
     )
 }
 

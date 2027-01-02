@@ -103,13 +103,15 @@ pub(crate) enum Event {
         record: bool,
         ack: u64,
     },
-    /// What came of a call that was cut off here while the PC that ran it still did. That PC
-    /// recorded it already.
+    /// What came of a call after its first result: of one that was cut off here while the PC that
+    /// ran it still did, or of what a call left running. `record` is false when another PC
+    /// recorded it already, and `ack` is who waits to hear whether it was taken.
     ReturnedLate {
         topic: Option<String>,
         call: ToolCallId,
         result: Result<ToolOutput, ToolError>,
-        ack: u64,
+        record: bool,
+        ack: Option<u64>,
     },
     /// A turn the agent on another PC left unfinished when the main session moved here. That PC
     /// recorded it already.

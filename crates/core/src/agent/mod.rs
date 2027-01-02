@@ -10,6 +10,8 @@ mod threads;
 #[cfg(test)]
 pub(crate) use cut::CUT_OFF_CALL;
 pub use cut::MOVED;
+pub(crate) use cut::came_late;
+pub(crate) use cut::made;
 pub(crate) use effect::Effect;
 pub(crate) use event::Beside;
 pub(crate) use event::Event;

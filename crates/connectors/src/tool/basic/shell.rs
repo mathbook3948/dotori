@@ -7,24 +7,28 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use dotori_core::lock::locked;
+use dotori_core::tool::Running;
 use dotori_core::tool::Told;
+use dotori_core::tool::ToolOutput;
 use dotori_mcp::routine::without;
 use dotori_mcp::routine::without_cut;
 use serde::Deserialize;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
-use tokio::task::JoinHandle;
+use tokio::sync::watch;
 use tokio::time;
 
 use crate::askpass;
-use crate::process::Tree;
 
 use super::BasicTools;
 use super::Lent;
 use super::OUTPUT;
+use super::commands::End;
+use super::commands::Waited;
 
 const DRAIN: Duration = Duration::from_secs(1);
+const ONLY_LAST: &str = "(only the last part)";
 
 #[derive(Deserialize)]
 pub(super) struct ShellInput {
@@ -47,7 +51,9 @@ pub fn asked_of_vault(input: &str) -> Vec<String> {
     names
 }
 
-struct Given {
+/// What a command got from the vault.
+#[derive(Debug)]
+pub(super) struct Given {
     variables: Vec<(String, Lent)>,
 }
 
@@ -74,7 +80,7 @@ impl Given {
         Ok(())
     }
 
-    fn hide(&self, text: &str, cut: bool) -> String {
+    pub(super) fn hide(&self, text: &str, cut: bool) -> String {
         self.variables
             .iter()
             .map(|(_, lent)| lent.value.expose())
@@ -171,43 +177,66 @@ fn shell_command(line: &str) -> Command {
 
 type Kept = Arc<Mutex<(Vec<u8>, bool)>>;
 
-fn reading(from: impl AsyncRead + Unpin + Send + 'static) -> (Kept, JoinHandle<()>) {
-    let kept: Kept = Arc::default();
-    let filling = Arc::clone(&kept);
-    let task = tokio::spawn(async move {
-        let mut from = from;
-        let mut buffer = [0u8; 8192];
-        while let Ok(read) = from.read(&mut buffer).await {
-            if read == 0 {
-                break;
-            }
-            let mut kept = locked(&filling);
-            kept.0.extend_from_slice(&buffer[..read]);
-            if kept.0.len() > OUTPUT * 2 {
-                let extra = kept.0.len() - OUTPUT;
-                kept.0.drain(..extra);
-                kept.1 = true;
-            }
-        }
-    });
-    (kept, task)
+/// The end of what a command writes to one of its outputs, as it comes in.
+#[derive(Clone, Debug)]
+pub(super) struct Stream {
+    kept: Kept,
+    closed: watch::Receiver<bool>,
 }
 
-async fn drained(reading: Option<(Kept, JoinHandle<()>)>, given: &Given) -> String {
-    let Some((kept, mut task)) = reading else {
-        return String::new();
-    };
-    let ended = time::timeout(DRAIN, &mut task).await.is_ok();
-    let (bytes, cut) = locked(&kept).clone();
-    let text = given.hide(&console_text(&bytes, cut), cut);
-    let mut shown = tail(&text);
-    if cut && !shown.starts_with("(only the last part)") {
-        shown = format!("(only the last part)\n{shown}");
+impl Stream {
+    pub(super) fn of(from: Option<impl AsyncRead + Unpin + Send + 'static>) -> Self {
+        let kept: Kept = Arc::default();
+        let filling = Arc::clone(&kept);
+        let (close, closed) = watch::channel(false);
+        tokio::spawn(async move {
+            if let Some(from) = from {
+                keep_end(from, &filling).await;
+            }
+            let _ = close.send(true);
+        });
+        Self { kept, closed }
     }
-    if !ended {
-        shown.push_str("\n(something the command left running still writes here)");
+
+    pub(super) fn so_far(&self, given: &Given) -> String {
+        let (bytes, cut) = locked(&self.kept).clone();
+        let text = given.hide(&console_text(&bytes, cut), cut);
+        let shown = tail(&text);
+        if cut && !shown.starts_with(ONLY_LAST) {
+            format!("{ONLY_LAST}\n{shown}")
+        } else {
+            shown
+        }
     }
-    shown
+
+    /// All of it once the command ended, without waiting long for what it left running.
+    pub(super) async fn drained(&self, given: &Given) -> String {
+        let mut closed = self.closed.clone();
+        let ended = time::timeout(DRAIN, closed.wait_for(|closed| *closed))
+            .await
+            .is_ok();
+        let mut shown = self.so_far(given);
+        if !ended {
+            shown.push_str("\n(something the command left running still writes here)");
+        }
+        shown
+    }
+}
+
+async fn keep_end(mut from: impl AsyncRead + Unpin, kept: &Kept) {
+    let mut buffer = [0u8; 8192];
+    while let Ok(read) = from.read(&mut buffer).await {
+        if read == 0 {
+            break;
+        }
+        let mut kept = locked(kept);
+        kept.0.extend_from_slice(&buffer[..read]);
+        if kept.0.len() > OUTPUT * 2 {
+            let extra = kept.0.len() - OUTPUT;
+            kept.0.drain(..extra);
+            kept.1 = true;
+        }
+    }
 }
 
 fn tail(text: &str) -> String {
@@ -218,7 +247,7 @@ fn tail(text: &str) -> String {
     while !text.is_char_boundary(start) {
         start += 1;
     }
-    format!("(only the last part)\n{}", &text[start..])
+    format!("{ONLY_LAST}\n{}", &text[start..])
 }
 
 impl BasicTools {
@@ -247,7 +276,46 @@ impl BasicTools {
         Ok(Given { variables })
     }
 
+    /// Runs the command of `input` to its end, stopping it once this PC's limit is over.
     pub(super) async fn shell(&self, input: ShellInput) -> Result<String, Told> {
+        let limit = input
+            .seconds
+            .map_or(self.limit, Duration::from_secs)
+            .min(self.limit);
+        match self.start(input, Some(limit)).await?.end_within(None).await {
+            End::Came(came) => came,
+            End::GoesOn { so_far, .. } => Ok(so_far),
+        }
+    }
+
+    /// Runs the command of `input`, and leaves it running when it takes longer than a call waits.
+    pub(super) async fn shell_going_on(&self, input: ShellInput) -> Result<ToolOutput, Told> {
+        let limit = input.seconds.map(Duration::from_secs);
+        let started = self.start(input, limit).await?;
+        match started.end_within(Some(self.patience)).await {
+            End::Came(came) => came.map(ToolOutput::from),
+            End::GoesOn { id, so_far: wrote } => Ok(ToolOutput {
+                running: Some(Running {
+                    id: id.clone(),
+                    pc: None,
+                }),
+                ..Told::happened(format!(
+                    "the command still runs after {} seconds and goes on by itself. Its output \
+                     so far:\n{wrote}",
+                    self.patience.as_secs()
+                ))
+                .next(format!(
+                    "It is command {id}. How it ends comes to you by itself, even if you end your \
+                     turn, so never sleep or look again just to wait for it. Go on with what does \
+                     not need it, or end your turn. read_command shows its output and \
+                     stop_command ends it."
+                ))
+                .into()
+            }),
+        }
+    }
+
+    async fn start(&self, input: ShellInput, limit: Option<Duration>) -> Result<Waited, Told> {
         if input.command.trim().is_empty() {
             return Err(Told::from("the command is empty"));
         }
@@ -261,11 +329,6 @@ impl BasicTools {
                 self.folder.clone()
             }
         };
-        let limit = input
-            .seconds
-            .map(Duration::from_secs)
-            .unwrap_or(self.limit)
-            .min(self.limit);
         let confinement = match &self.sandbox {
             Some(sandbox) => sandbox
                 .ready()
@@ -290,37 +353,9 @@ impl BasicTools {
             command.env_remove(hidden);
         }
         given.set(&mut command)?;
-        let mut child = dotori_native::spawn_async(&mut command)
+        let child = dotori_native::spawn_async(&mut command)
             .map_err(|error| format!("cannot run in {}: {error}", folder.display()))?;
-        let mut tree = Tree(child.id());
-        let stdout = child.stdout.take().map(reading);
-        let stderr = child.stderr.take().map(reading);
-        let status = match time::timeout(limit, child.wait()).await {
-            Ok(status) => status.map_err(|error| error.to_string())?,
-            Err(_) => {
-                drop(tree);
-                return Err(Told::from(format!(
-                    "the command did not finish in {} seconds and was stopped. Its output so far:\n{}",
-                    limit.as_secs(),
-                    outputs(
-                        &drained(stdout, &given).await,
-                        &drained(stderr, &given).await
-                    )
-                )));
-            }
-        };
-        tree.0 = None;
-        let code = status.code().map_or_else(
-            || String::from("none (stopped by a signal)"),
-            |code| code.to_string(),
-        );
-        Ok(format!(
-            "exit code: {code}\n{}",
-            outputs(
-                &drained(stdout, &given).await,
-                &drained(stderr, &given).await
-            )
-        ))
+        Ok(self.commands.start(&input.command, child, given, limit))
     }
 }
 

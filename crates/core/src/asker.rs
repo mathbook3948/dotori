@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+use crate::agent::came_late;
+use crate::agent::made;
 use crate::agent::turn_start;
 use crate::conversation::Action;
 use crate::conversation::Entry;
@@ -10,7 +12,8 @@ use crate::message::Message;
 use crate::tool::Origin;
 
 /// Where in `seen`, what the model has read, the message its next actions follow is. In a turn
-/// that a sub-session's result came into, that is the message the job was handed out for, unless
+/// that a sub-session's result came into, or the end of what a call left running, that is the
+/// message the job was handed out or the call was made for, unless
 /// the owner spoke in the turn. When results came in after that, or several did, one asked for
 /// where others can read wins, so nothing private is taken for asked in a room of the owner's
 /// alone. `None` when `seen` does not hold the message of one of them.
@@ -36,8 +39,18 @@ fn narrowest(seen: &[Entry], known: &mut HashMap<usize, Option<usize>>) -> Optio
     let since = heard.map_or(start, |at| at + 1);
     let mut asked = Vec::new();
     for (at, entry) in seen.iter().enumerate().skip(since) {
-        if matches!(entry, Entry::SubSessionReturned { .. }) {
-            asked.push(settled(read_before_handing_out(seen, at)?, known)?);
+        match entry {
+            Entry::SubSessionReturned { .. } => {
+                asked.push(settled(read_before_handing_out(seen, at)?, known)?);
+            }
+            Entry::ToolReturned { call, .. } if came_late(&seen[..at], call) => {
+                let (made, _) = made(&seen[..at], call)?;
+                let Entry::Acted { answered, .. } = &seen[made] else {
+                    continue;
+                };
+                asked.push(settled(&seen[..(*answered).min(made)], known)?);
+            }
+            _ => {}
         }
     }
     asked.extend(heard);

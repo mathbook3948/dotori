@@ -30,6 +30,8 @@ use dotori_connectors::tool::document::READ_DOCUMENT;
 use dotori_core::BoxFuture;
 use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
+use dotori_core::tool::Ends;
+use dotori_core::tool::Running;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -88,6 +90,10 @@ const TOO_OLD: &str =
 const JOBS_KEPT: usize = 256;
 const SUB_SESSION: &str = "sub_session";
 const UNDER: &str = "under";
+const WAITS: &str = "waits_for_end";
+const TAKEN_AWAY: &str = "the owner took away the PC this command ran on, so it is not known how \
+                          it ended";
+const ASK_AGAIN: Duration = Duration::from_secs(5);
 const KEPT_THERE: &str = "You have not seen this picture, because that PC's dotori is too old to \
                           show it to you; the owner has to update dotori there first. Do not \
                           describe it.";
@@ -135,6 +141,9 @@ enum What {
     Lend,
     /// Fetch the file at the path in the input from the PC it names.
     Keep,
+    /// How a command that PC left running ended, by the id in the input. Any of the owner's PCs
+    /// may ask, since the main session may have moved while the command ran.
+    End,
     /// Like `Run`, for a command that gets something from the vault. A PC whose dotori is too old
     /// to give it refuses this, where it would run a plain call without it.
     RunWithVault,
@@ -155,6 +164,8 @@ enum Answer {
     Ran {
         text: String,
         next: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        running: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         files: Option<Vec<AttachmentForm>>,
     },
@@ -572,19 +583,30 @@ impl PcTools {
         Ok(output)
     }
 
-    async fn run_basic(&self, call: &ToolCall) -> Result<ToolOutput, ToolError> {
+    async fn run_basic(
+        &self,
+        call: &ToolCall,
+        waits_for_end: bool,
+    ) -> Result<ToolOutput, ToolError> {
         if matches!(call.name.as_str(), READ_FILE | READ_DOCUMENT)
             && let Ok(input) = serde_json::from_str::<Value>(&call.input)
             && let Some(path) = input["path"].as_str()
         {
             self.fill_in(path).await;
         }
-        self.basic.run(call).await
+        if waits_for_end {
+            self.basic.run_going_on(call).await
+        } else {
+            self.basic.run(call).await
+        }
     }
 
     async fn run(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         match self.place(&call).map_err(ToolError::new)? {
-            Place::Here => self.run_basic(&call).await,
+            Place::Here => {
+                let own = self.linked.get().map(|linked| linked.own.clone());
+                Ok(on_pc(self.run_basic(&call, true).await?, own))
+            }
             Place::There(key) => {
                 let what = if asked_of_vault(&call).is_empty() {
                     What::Run
@@ -593,6 +615,38 @@ impl PcTools {
                 };
                 let asked = self.ask(&key, what, &call, Asker::Main, None).await;
                 self.ran(&key, asked)
+            }
+        }
+    }
+
+    /// Ends the commands this PC left running, as dotori quits here.
+    pub(crate) async fn end_commands(&self) {
+        self.basic.commands.end_with_dotori().await;
+    }
+
+    async fn ended_here(&self, id: &str) -> Result<ToolOutput, ToolError> {
+        let ended = self.basic.commands.end_of(id).await;
+        ended.map(ToolOutput::from).map_err(ToolError::from)
+    }
+
+    async fn end_there(
+        &self,
+        linked: &Linked,
+        pc: &str,
+        id: &str,
+    ) -> Result<ToolOutput, ToolError> {
+        let call = ToolCall {
+            id: ToolCallId::new("end"),
+            name: String::from(RUN_SHELL),
+            input: json!({ "id": id }).to_string(),
+        };
+        loop {
+            match self.ask(pc, What::End, &call, Asker::Main, None).await {
+                Err(_) if !linked.hub.approved().iter().any(|key| key == pc) => {
+                    return Err(ToolError::new(String::from(TAKEN_AWAY)));
+                }
+                Err(why) if why != TOO_OLD => time::sleep(ASK_AGAIN).await,
+                answered => return self.ran(pc, answered),
             }
         }
     }
@@ -635,6 +689,9 @@ impl PcTools {
         });
         if asker == Asker::SubSession {
             asked[SUB_SESSION] = Value::Bool(true);
+        }
+        if call.name == RUN_SHELL {
+            asked[WAITS] = Value::Bool(true);
         }
         if let Some(holder) = holder {
             asked[UNDER] = json!(Under {
@@ -745,6 +802,7 @@ impl PcTools {
             Some(Value::Bool(true)) => Asker::SubSession,
             _ => Asker::Main,
         };
+        let waits_for_end = message.get(WAITS) == Some(&Value::Bool(true));
         let under = message
             .get(UNDER)
             .and_then(|under| Under::deserialize(under).ok());
@@ -759,8 +817,9 @@ impl PcTools {
                     .hub
                     .send(&key.0, json!({ "kind": TOOK, "id": key.1 }));
             }
-            None if asker == Asker::Main && linked.main_pc().as_deref() != Some(key.0.as_str()) => {
-            }
+            None if asker == Asker::Main
+                && what != Some(What::End)
+                && linked.main_pc().as_deref() != Some(key.0.as_str()) => {}
             None => {
                 linked
                     .hub
@@ -768,7 +827,7 @@ impl PcTools {
                 let (tools, linked, job) = (Arc::clone(self), linked.clone(), key.clone());
                 let running = tokio::spawn(async move {
                     let answer = match asker {
-                        Asker::Main => tools.answer(what, call, under).await,
+                        Asker::Main => tools.answer(what, call, under, waits_for_end).await,
                         Asker::SubSession => {
                             tools.answer_sub_session(&job.0, what, call, under).await
                         }
@@ -852,6 +911,7 @@ impl PcTools {
                 Answer::Ran {
                     text: output.text,
                     next: output.next,
+                    running: output.running.map(|running| running.id),
                     files: Some(output.attachments.iter().map(AttachmentForm::of).collect()),
                 }
             }
@@ -877,7 +937,12 @@ impl PcTools {
 
     fn ran(&self, key: &str, answered: Result<Answer, String>) -> Result<ToolOutput, ToolError> {
         match answered.map_err(ToolError::new)? {
-            Answer::Ran { text, next, files } => {
+            Answer::Ran {
+                text,
+                next,
+                running,
+                files,
+            } => {
                 let pc = self.linked.get().map(|linked| linked.hub.name_of(key));
                 let attachments = files.into_iter().flatten().map(|file| Attachment {
                     pc: pc.clone(),
@@ -886,6 +951,10 @@ impl PcTools {
                 Ok(ToolOutput {
                     next,
                     attachments: attachments.collect(),
+                    running: running.map(|id| Running {
+                        id,
+                        pc: Some(key.to_owned()),
+                    }),
                     ..ToolOutput::from(text)
                 })
             }
@@ -919,13 +988,19 @@ impl PcTools {
         what: Option<What>,
         call: ToolCall,
         under: Option<Under>,
+        waits_for_end: bool,
     ) -> Answer {
         match what {
+            Some(What::End) => {
+                let input: Value = serde_json::from_str(&call.input).unwrap_or_default();
+                let id = input["id"].as_str().unwrap_or_default();
+                self.told(self.ended_here(id).await)
+            }
             Some(What::Look) if on_a_pc(&call.name) || self.has_connector(&call.name) => {
                 Answer::Looked(self.ground.look(&call))
             }
             Some(What::Run | What::RunWithVault) if on_a_pc(&call.name) => {
-                self.told(self.run_basic(&call).await)
+                self.told(self.run_basic(&call, waits_for_end).await)
             }
             Some(What::Run) if call.name.contains("__") => {
                 self.told(self.run_connector(call, under).await)
@@ -947,6 +1022,26 @@ impl PcTools {
             },
             _ => failed(String::from(UNKNOWN)),
         }
+    }
+}
+
+impl Ends for PcTools {
+    fn end_of(&self, running: Running) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move {
+            match (&running.pc, self.linked.get()) {
+                (Some(pc), Some(linked)) if *pc != linked.own => {
+                    self.end_there(linked, pc, &running.id).await
+                }
+                _ => self.ended_here(&running.id).await,
+            }
+        })
+    }
+}
+
+fn on_pc(output: ToolOutput, pc: Option<String>) -> ToolOutput {
+    ToolOutput {
+        running: output.running.map(|running| Running { pc, ..running }),
+        ..output
     }
 }
 

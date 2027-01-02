@@ -137,6 +137,7 @@ fn pc(store: &SqliteStore, key: &str) -> Pc {
             let reached = Arc::clone(&reached);
             Box::new(move |_| reached.load(Ordering::SeqCst))
         },
+        key_of: Box::new(|device| Some(device.to_owned())),
         pc_named: Box::new(move |_| {
             let key = named.lock().expect("unpoisoned").clone();
             let name = format!("{key} PC");

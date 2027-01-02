@@ -34,6 +34,7 @@ use crate::tool::document::READ_DOCUMENT;
 use crate::tool::document::ReadDocument;
 
 /// The name of the tool that reads a text file.
+pub use commands::Commands;
 pub use paths::Files;
 pub use shell::asked_of_vault;
 pub use shell::outputs;
@@ -47,6 +48,10 @@ pub const WRITE_FILE: &str = "write_file";
 pub const EDIT_FILE: &str = "edit_file";
 /// The name of the tool that runs a shell command.
 pub const RUN_SHELL: &str = "run_shell";
+/// The name of the tool that shows how a command run_shell left running goes.
+pub const READ_COMMAND: &str = "read_command";
+/// The name of the tool that ends a command run_shell left running.
+pub const STOP_COMMAND: &str = "stop_command";
 /// The field of a shell call that says, for the owner, what the command does.
 pub const PURPOSE: &str = "purpose";
 /// The field of a file change that names the contents it was made against.
@@ -65,7 +70,12 @@ static STAGED: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Debug)]
 pub struct BasicTools {
     pub folder: PathBuf,
+    /// How long a command may run for a caller that cannot hear how it ends later.
     pub limit: Duration,
+    /// How long a call waits for a command before it leaves the command running.
+    pub patience: Duration,
+    /// The commands this PC started.
+    pub commands: Commands,
     /// Environment variables a command must not see, such as tokens only the main session's
     /// guarded tools use.
     pub hidden_env: Vec<String>,
@@ -129,12 +139,24 @@ struct EditInput {
     all: bool,
 }
 
+#[derive(Deserialize)]
+struct CommandInput {
+    #[serde(default)]
+    id: Option<String>,
+}
+
 /// Whether `name` is a basic tool, which works on the PC its call names in `pc`.
 #[must_use]
 pub fn works_on_a_pc(name: &str) -> bool {
     matches!(
         name,
-        READ_FILE | READ_DOCUMENT | WRITE_FILE | EDIT_FILE | RUN_SHELL
+        READ_FILE
+            | READ_DOCUMENT
+            | WRITE_FILE
+            | EDIT_FILE
+            | RUN_SHELL
+            | READ_COMMAND
+            | STOP_COMMAND
     )
 }
 
@@ -228,10 +250,13 @@ impl BasicTools {
                 RUN_SHELL,
                 &format!(
                     "Run a shell command on one of the owner's PCs, named in `pc`, as the \
-                     owner and get its exit code and output. It runs in {folder} unless `folder` says otherwise, gets no input, \
-                     and is stopped with everything it started when its time runs out. Hand long \
-                     work to a sub-session instead. A command that needs a password, key or token \
-                     from the owner's vault names it in `vault` and never holds the value itself."
+                     owner and get its exit code and output. It runs in {folder} unless `folder` says otherwise and gets no input. \
+                     A command still running after {} seconds goes on by itself for as long as it \
+                     takes, and how it ends comes to you on its own, so never sleep or poll to \
+                     wait for one. Give one that never ends, such as a server, `seconds`, or end \
+                     it with stop_command once it is not needed. Hand work of many steps to a sub-session instead. A command that needs a password, key or token \
+                     from the owner's vault names it in `vault` and never holds the value itself.",
+                    self.patience.as_secs()
                 ),
                 json!({
                     "type": "object",
@@ -248,14 +273,52 @@ impl BasicTools {
                             "additionalProperties": { "type": "string" },
                             "description": "Environment variables to set, each to the name of a secret list_vault marks `for commands`, such as {\"DB_PASSWORD\": \"shop db\"}; use them only to sign in where the secret belongs. When it holds one, ssh and git also get it on asking for the password of a host it is for, and `sudo -A` one without hosts. The output shows [secret] in place of a value."
                         },
-                        "seconds": { "type": "integer", "minimum": 1, "description": "How long it may run." }
+                        "seconds": { "type": "integer", "minimum": 1, "description": "Stop it once it has run this long. Leave it out to let it run to its end." }
                     },
                     "required": ["command", "purpose"],
                     "additionalProperties": false
                 }),
             ),
+            spec(
+                READ_COMMAND,
+                "Read what a command run_shell left running has written so far, or without `id` \
+                 see which ones run on a PC. Only for when the owner asks or you need the output \
+                 before the end, which comes by itself.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "pc": { "type": "string", "description": PC },
+                        "id": { "type": "string" }
+                    },
+                    "additionalProperties": false
+                }),
+            ),
+            spec(
+                STOP_COMMAND,
+                "Stop a command run_shell left running, with everything it started.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "pc": { "type": "string", "description": PC },
+                        "id": { "type": "string" }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            ),
         ]);
         specs
+    }
+
+    /// Runs `call` as [`BasicTools::run`] does, but leaves a command that takes long running and
+    /// says so in the output. Only for a caller that then waits for its end with
+    /// [`Commands::end_of`].
+    pub async fn run_going_on(&self, call: &ToolCall) -> Result<ToolOutput, ToolError> {
+        if call.name != RUN_SHELL {
+            return self.run(call).await;
+        }
+        let input = parse(&call.input).map_err(|error| ToolError::from(Told::from(error)))?;
+        self.shell_going_on(input).await.map_err(ToolError::from)
     }
 
     /// Runs `call` to one of these tools on this PC, whatever PC it names.
@@ -279,6 +342,15 @@ impl BasicTools {
                     .map_err(|error| error.to_string())?
             }
             RUN_SHELL => self.shell(parse(&call.input)?).await,
+            READ_COMMAND => {
+                let input: CommandInput = parse(&call.input)?;
+                self.commands.read(input.id.as_deref())
+            }
+            STOP_COMMAND => {
+                let input: CommandInput = parse(&call.input)?;
+                let id = input.id.ok_or("`id` is missing")?;
+                self.commands.stop(&id).await
+            }
             READ_DOCUMENT => self.document(parse(&call.input)?).await,
             other => Err(Told::from(format!("{other} is not a basic tool"))),
         }
@@ -634,6 +706,7 @@ fn parse<T: for<'de> Deserialize<'de>>(input: &str) -> Result<T, String> {
     serde_json::from_str(input).map_err(|error| format!("the input does not fit: {error}"))
 }
 
+mod commands;
 mod paths;
 mod shell;
 
