@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.21
+
+- Update every PC you have linked. PCs on 0.1.15 to 0.1.20 stay linked, but commands that run long and pictures made on another PC work in full only once both PCs have this version.
+- A command that takes long runs to its end. dotori used to stop it after 110 seconds at most. Now it answers you while the command runs, and hears by itself how it ended, also on another PC. Ask how far it is, or tell dotori to stop it. Quitting or updating dotori on a PC ends the commands that still run there.
+- dotori keeps its replies shorter, mostly to one or two sentences. Results, failures, what it could not check and what you have to decide stay in.
+- dotori sees the pictures its tools make, such as a screenshot of a page or a picture from a connector, also on another PC. When it or the model cannot see one, it is told so and does not guess what the picture shows.
+- When the conversation moves to another PC, for example because you quit or update dotori on one, the next PC answers at once. It used to wait for running commands and other tools, up to about two minutes.
+- What you say just as the PC that answers goes off is no longer lost. The next PC answers it.
+- A model you picked from a coding agent's own list runs. Some models of Antigravity were refused although the agent has them. If the agent really does not have the model, the card of the work says so, and dotori tells you where to change it.
+- The settings show the login and the models of OpenCode 1 again.
+- In a phone's browser, a finger that starts on a message scrolls the chat, and holding a message no longer closes its menu as you let go. The bars of the browser follow dotori's theme.
+- In a browser, a chat with many pictures no longer freezes as they load or as you scroll, and a long conversation opens sooner. In Safari the chat stays where you are when older messages load.
+
 ## 0.1.20
 
 - In a wide browser window, dotori now does nearly everything its window on the PC does. You can set up messengers, sub-sessions and devices there, sign in to connectors, and choose whether a coding agent or an API model carries the conversation. Cards, search and dialogs look as they do on the PC. Paste a picture, drop files anywhere on the chat, type without clicking the message box first, and open the search with Ctrl+F or ⌘F. The microphone, and cards that point at a spot on the PC's screen, stay in the window on the PC.
