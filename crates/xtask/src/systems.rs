@@ -57,8 +57,9 @@ const READ_BY_RUST: [&str; 2] = ["mobile/src/character.gen.ts", "mobile/src/icon
 const NOT_READ_BY_RUST: [&str; 3] = ["docs/", ".agents/", "mobile/"];
 const GUARD_ONLY_DIRS: [&str; 4] = [".github/", "guards/", "guard-tests/", ".githooks/"];
 const GUARD_ONLY_FILES: [&str; 1] = ["sgconfig.yml"];
-const ROOT_WORKSPACE_FILES: [&str; 10] = [
+const ROOT_WORKSPACE_FILES: [&str; 11] = [
     ".github/actions/check/action.yml",
+    ".github/actions/tests-temp/action.yml",
     ".github/workflows/check.yml",
     ".github/workflows/mac.yml",
     "Cargo.toml",
