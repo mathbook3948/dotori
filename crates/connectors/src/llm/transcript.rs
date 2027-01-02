@@ -42,10 +42,11 @@ fn queued(thread: ThreadRef) -> String {
         thread.get()
     )
 }
-const CALLED_AGAIN: &str = "You are called again now. If you said you would do something and \
-                            have not started it, make the call that does it now. Otherwise send \
-                            what is still to come, without repeating what went out. If that was \
-                            all, call end_turn.";
+const CALLED_AGAIN: &str = "You are called again now. If you said you would start something now \
+                            and its call was never made, make it. Never make a call again for \
+                            work that already runs, is scheduled, or waits for the owner. \
+                            Otherwise send what is still to come, without repeating what went \
+                            out. If that was all, call end_turn.";
 const JOB_ANSWERS: &str = "Its result, or why it did not start, arrives as a message of its own.";
 const WHY_ARRIVES: &str = "Why arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";

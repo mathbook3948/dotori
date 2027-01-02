@@ -3046,6 +3046,24 @@ fn a_remark_beside_an_end_after_a_channel_told_its_progress_ends_the_turn_unaske
 }
 
 #[test]
+fn a_promise_about_a_job_that_runs_does_not_call_the_model_again() {
+    let mut h = Harness::new();
+    h.owner_says("book a table");
+    let thread = h.thread_of("book a table");
+    h.model_answers(vec![Action::Delegate(SubSessionSpec {
+        title: String::from("booking"),
+        brief: String::from("book a table"),
+        ..SubSessionSpec::default()
+    })]);
+    h.owner_says("is it booked");
+
+    h.model_answers(vec![say(thread, "Not yet. You will hear when it is.")]);
+
+    assert!(h.model_calls().is_empty());
+    assert!(!h.state.topic(&None).expect("default").working());
+}
+
+#[test]
 fn an_answer_written_beside_an_end_is_asked_about_when_the_owner_heard_nothing() {
     let mut h = Harness::new();
     h.owner_says("when does the lake close");
