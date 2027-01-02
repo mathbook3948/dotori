@@ -151,6 +151,31 @@ pub(super) fn save_button(
         .child(label)
 }
 
+pub(super) fn row_button(
+    theme: &Theme,
+    id: &'static str,
+    label: &'static str,
+    ready: bool,
+) -> gpui::Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .flex_none()
+        .px_4()
+        .py_1p5()
+        .rounded_lg()
+        .font_weight(FontWeight::MEDIUM)
+        .bg(theme.canvas)
+        .when(ready, |button| {
+            button
+                .cursor_pointer()
+                .text_color(theme.text)
+                .hover(|button| button.bg(theme.bubble))
+        })
+        .when(!ready, |button| button.text_color(theme.muted))
+        .child(label)
+}
+
 pub(super) fn edit_actions(cancel: gpui::Stateful<Div>, save: gpui::Stateful<Div>) -> Div {
     div()
         .flex()

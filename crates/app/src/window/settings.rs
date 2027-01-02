@@ -170,6 +170,7 @@ pub(crate) struct SettingsView {
     browser_path: Entity<TextInput>,
     dressing: bool,
     browsing: Option<Task<()>>,
+    backup: backup::Backup,
     note: Option<Note>,
     gaps: Vec<Gap>,
     look_saving: Option<Task<()>>,
@@ -577,6 +578,7 @@ impl SettingsView {
             browser_path,
             dressing: false,
             browsing: None,
+            backup: backup::Backup::new(cx),
             note: None,
             gaps: Vec::new(),
             look_saving: None,
@@ -905,6 +907,7 @@ impl Render for SettingsView {
                             .children(note),
                     ),
             )
+            .children(self.backup_modal(&theme, window, cx))
             .children(
                 self.asked(cx)
                     .map(|ask| div().absolute().inset_0().child(ask.render(window, &theme))),
@@ -1006,6 +1009,7 @@ const PROVIDER: &str = "provider";
 
 mod about;
 mod apps;
+mod backup;
 mod connectors;
 mod fields;
 mod forms;

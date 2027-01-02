@@ -178,6 +178,18 @@ pub(crate) struct Settings {
     /// from those that could do harm.
     pub(crate) commands_alone: &'static str,
     pub(crate) commands_alone_failed: &'static str,
+    /// The row that saves everything the PCs share to one file.
+    pub(crate) backup: &'static str,
+    pub(crate) backup_export: &'static str,
+    /// The title of the card that asks for the backup's password.
+    pub(crate) backup_password: &'static str,
+    /// What the empty password field says.
+    pub(crate) backup_password_why: &'static str,
+    pub(crate) backup_password_again: &'static str,
+    pub(crate) backup_making: &'static str,
+    /// Where the backup is, by its path.
+    pub(crate) backup_made: fn(&str) -> String,
+    pub(crate) backup_failed: &'static str,
     /// The section that says which dotori this is.
     pub(crate) about: &'static str,
     pub(crate) license: &'static str,
@@ -501,6 +513,14 @@ pub(crate) const KOREAN: Settings = Settings {
     start_at_login_failed: "자동 실행 설정을 변경하지 못했어요",
     commands_alone: "안전한 명령 자동 실행",
     commands_alone_failed: "안전한 명령 자동 실행 설정을 변경하지 못했어요",
+    backup: "백업",
+    backup_export: "내보내기",
+    backup_password: "백업 비밀번호",
+    backup_password_why: "금고도 담으려면 필요해요",
+    backup_password_again: "비밀번호 다시 입력",
+    backup_making: "백업을 만들고 있어요",
+    backup_made: |path| format!("{path}에 저장했어요"),
+    backup_failed: "백업을 만들지 못했어요",
     about: "정보",
     license: "라이선스",
     notices: "오픈소스 라이선스",
@@ -840,6 +860,14 @@ pub(crate) const ENGLISH: Settings = Settings {
     start_at_login_failed: "I couldn't change whether I start at login.",
     commands_alone: "Auto-run safe commands",
     commands_alone_failed: "I couldn't change whether safe commands run right away.",
+    backup: "Backup",
+    backup_export: "Export",
+    backup_password: "Backup password",
+    backup_password_why: "Needed to include the vault.",
+    backup_password_again: "Type it again",
+    backup_making: "Making the backup.",
+    backup_made: |path| format!("Saved to {path}"),
+    backup_failed: "I couldn't make the backup.",
     about: "About",
     license: "License",
     notices: "Open source licenses",

@@ -1123,3 +1123,47 @@ async fn splitting_a_group_name_on_a_pc_that_follows_reaches_the_writer() {
     );
     assert!(a.redo_owed(10).expect("owed").is_empty());
 }
+
+#[tokio::test]
+async fn a_backup_opens_as_the_graph_it_was_made_from() {
+    let config = config();
+    let writer = memory(config.clone());
+    writer.lead("here").expect("leads");
+    said_as(&config, "m1", "시장에 가야 해");
+    writer
+        .add_fact(fact("우산을 산다", "m1"))
+        .await
+        .expect("kept");
+    drop(writer);
+
+    let to = config.graph.with_file_name("backup.rhizodb");
+    let reader = Memory::read_only(MemoryConfig {
+        read_only: true,
+        ..config.clone()
+    });
+    assert_eq!(reader.backup_to(&to), Ok(true));
+
+    let copied = Memory::read_only(MemoryConfig {
+        graph: to,
+        read_only: true,
+        ..config
+    });
+    let texts: Vec<String> = copied
+        .latest_facts(10)
+        .expect("facts")
+        .into_iter()
+        .map(|fact| fact.text)
+        .collect();
+    assert_eq!(texts, ["우산을 산다"]);
+}
+
+#[test]
+fn there_is_nothing_to_back_up_before_a_graph_is_made() {
+    let config = MemoryConfig {
+        read_only: true,
+        ..config()
+    };
+    let to = config.graph.with_file_name("backup.rhizodb");
+    assert_eq!(Memory::read_only(config).backup_to(&to), Ok(false));
+    assert!(!to.exists());
+}

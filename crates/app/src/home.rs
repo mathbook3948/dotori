@@ -231,6 +231,12 @@ impl Home {
         self.cache().join("chrome")
     }
 
+    /// Where a backup is put together before it is written to the file the owner chose.
+    #[cfg(feature = "window")]
+    pub(crate) fn backup_draft(&self) -> PathBuf {
+        self.cache().join("backup")
+    }
+
     /// The lock the daemon holds while it runs.
     pub(crate) fn lock(&self) -> PathBuf {
         self.run().join("daemon.lock")

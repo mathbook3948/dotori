@@ -222,6 +222,19 @@ impl Memory {
         Ok(offset)
     }
 
+    /// Writes the graph as it is now to a new file at `path`, which opens as this graph, while
+    /// others go on reading and writing it. Gives `false`, and writes nothing, when no graph was
+    /// made yet.
+    pub fn backup_to(&self, path: &Path) -> Result<bool, String> {
+        let mut state = self.lock();
+        self.open(&mut state)?;
+        let Some(graph) = &state.graph else {
+            return Ok(false);
+        };
+        graph.db().backup_to(path).map_err(fail)?;
+        Ok(true)
+    }
+
     /// Applies changes another PC gave in [`Answer::Changes`]. Says whether they held any. A
     /// graph that took in an erasure is compacted, so what was erased leaves the file, and so is
     /// one that took in the upgrade it waited for, whose erasures before it went unread.

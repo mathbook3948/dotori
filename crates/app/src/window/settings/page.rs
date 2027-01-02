@@ -151,6 +151,7 @@ impl SettingsView {
                     Part::Browser => self.browser_card(theme, window, cx).into_any_element(),
                     Part::Login => self.login_card(theme, cx).into_any_element(),
                     Part::Commands => self.commands_card(theme, cx).into_any_element(),
+                    Part::Backup => self.backup_card(theme, cx).into_any_element(),
                     Part::Model => self.model_card(theme, window, cx).into_any_element(),
                     Part::SubSessions => {
                         self.sub_sessions_card(theme, window, cx).into_any_element()
