@@ -357,7 +357,7 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  the owner reads.",
             ),
             input_schema: with_file(
-                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":FILE,"description":"Files to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."},"done":{"type":"boolean","description":"True when you have said all you can say now, also when you wait for the owner or a sub-session. False when any part of your answer is still to come."}},"required":["thread","text","done"],"additionalProperties":false}"#,
+                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":FILE,"description":"Files to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."},"done":{"type":"boolean","description":"True when you have said all you can say now, also when you wait for the owner or a sub-session. False when any part of your answer is still to come, or you say here that you will do something and its call is not in this reply."}},"required":["thread","text","done"],"additionalProperties":false}"#,
             ),
         },
         ToolSpec {
