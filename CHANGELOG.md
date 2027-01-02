@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.22
+
+- Update every PC you have linked before you import a backup on one of them. PCs on 0.1.15 to 0.1.21 stay linked until then. After an import, a PC on an older version can no longer connect until you update it.
+- Back up what your PCs share to one file, and bring it back: conversations, memory, routines, skills, channels and the shared settings. Export and import are under General in the settings of the window on a PC. An import replaces what is there on every linked PC, and a PC that is off follows once it is on again. You can undo it for a week. The vault goes into a backup only when you give it a password, and an import only adds the items your vault does not have.
+- Every four hours, between 8:00 and 22:00, dotori looks for something you would want to hear about, such as an appointment tomorrow or work that stopped halfway, and tells you. When it finds nothing, it says nothing. It waits until you have not talked for half an hour. This uses your model and is on from the start. Turn it off for all your PCs under General in the settings.
+- When a PC that runs handed-off work is turned off or loses its connection, the card says so and stops counting time. If the PC stays away for about five minutes, dotori tells you once and offers to move the work. You can also stop the work meanwhile, and that PC ends it when it is back.
+- When dotori picks a PC for work, it sees how the last work of each agent there went, and what you told it about which PC to use.
+- Messages you sent on Discord, Slack or Telegram while dotori was off get an answer once it is on again: up to three days back on Discord and Slack, in rooms where it heard you before, and up to a day on Telegram. An answer that could not go out to Discord or Telegram is sent again, and if it never gets there, you find it in the app.
+- When you correct something dotori remembers, the wrong fact goes away instead of staying beside the right one. A fact you erase also leaves the conversation that is running and its summaries.
+- dotori starts the work it says it will start more reliably, instead of only saying so. It also no longer adds a line just to say that it has nothing to add.
+- A message that answers another one is as wide as its own words and lies over the end of the quote.
+- dotori reads web pages in older encodings, such as Korean pages in EUC-KR. Their text came out as broken characters.
+- Small text in tables of scanned PDFs is read more accurately, such as the underscores in `ROAD_CODE`. Documents read before are read again the next time.
+- dotori changes several places of one file at once. Every change after the first used to fail and had to be made again.
+- dotori no longer writes a skill for a server on your own PC, such as `127.0.0.1`. You can remove the ones it already made under Skills.
+- In a phone's browser, going back to a channel shows it at once, and the chat stays at its latest line or where you were reading. The first sheet over a long chat opens without a stall.
+- On an iPhone, the page no longer zooms in when you type, the message box stays clear of the home bar and the keyboard, long addresses stay inside their bubble, and coming back from the Home screen no longer flashes in the other theme.
+- On the phone and in a browser, a photo that is still loading goes on when you open another channel, and opening a very long message from search no longer fails.
+
 ## 0.1.21
 
 - Update every PC you have linked. PCs on 0.1.15 to 0.1.20 stay linked, but commands that run long and pictures made on another PC work in full only once both PCs have this version.
