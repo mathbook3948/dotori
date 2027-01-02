@@ -6,6 +6,7 @@ babel.config.js
 bun.lock
 bunfig.toml
 checks
+doctor.config.json
 e2e
 hermes.d.ts
 index.ts
