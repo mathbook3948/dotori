@@ -165,6 +165,54 @@ async fn a_plain_short_stretch_is_marked_read_without_asking_the_model() {
 }
 
 #[tokio::test]
+async fn a_server_on_this_pc_is_marked_read_without_asking_the_model() {
+    let setup = Setup::new();
+    let here = [
+        "http://127.0.0.1",
+        "http://127.0.0.1:3000",
+        "https://127.8.0.1:8443",
+        "http://[::1]:3000",
+        "http://localhost:5173",
+        "http://app.localhost:8080",
+    ];
+    for origin in here {
+        setup.fail_then_work(origin);
+    }
+    setup.put("127-0-0-1", "http://127.0.0.1:3000", "Old steps.");
+    let model = Scripted::new(|_| panic!("a server on this PC is not read"));
+
+    let outcomes = setup.site(&model).run(LATER).await.expect("ran");
+
+    assert_eq!(
+        outcomes,
+        here.map(|origin| (origin.to_owned(), Outcome::Passed))
+    );
+    assert_eq!(setup.unread(), 0);
+    assert_eq!(
+        setup.skill("127-0-0-1").expect("untouched").body,
+        "Old steps."
+    );
+}
+
+#[tokio::test]
+async fn names_that_only_look_like_this_pc_still_get_a_skill() {
+    for origin in [
+        "https://localhost.example",
+        "https://127.0.0.1.example",
+        "http://192.168.0.1",
+    ] {
+        let setup = Setup::new();
+        setup.fail_then_work(origin);
+        let model = Scripted::saying(write("Log in.", "Steps."));
+        let outcomes = setup.site(&model).run(LATER).await.expect("ran");
+        assert!(
+            matches!(outcomes.as_slice(), [(_, Outcome::Saved(_))]),
+            "{origin}: {outcomes:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_stretch_is_left_alone_until_the_browser_has_been_quiet() {
     let setup = Setup::new();
     setup.fail_then_work(SHOP);
