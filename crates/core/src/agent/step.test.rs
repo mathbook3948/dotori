@@ -2961,6 +2961,40 @@ fn an_end_after_the_answer_went_out_ends_the_turn_unasked() {
 }
 
 #[test]
+fn a_remark_beside_an_end_after_a_held_back_retelling_ends_the_turn_unasked() {
+    let (mut h, main, _) = asked_and_answered();
+    h.model_answers(vec![say(main, RETELLING)]);
+
+    h.model_ends_beside("Nothing to add to that.");
+
+    assert!(h.model_calls().is_empty());
+    assert_eq!(unsent(&h), 0);
+}
+
+#[test]
+fn a_remark_beside_an_end_is_asked_about_when_the_words_before_it_did_not_arrive() {
+    let mut h = Harness::new();
+    h.owner_says("call me Sora");
+    let thread = h.thread_of("call me Sora");
+    h.model_says_there_is_more(vec![say(thread, "Got it, Sora.")]);
+    h.feed(Event::DeliveryDone {
+        topic: None,
+        thread,
+        place: Place::new("main"),
+        text: String::from("Got it, Sora."),
+        files: Vec::new(),
+        before_card: false,
+        result: Err(ChannelError {
+            detail: String::from("window closed"),
+        }),
+    });
+
+    h.model_ends_beside("That did not reach you.");
+
+    assert_eq!(h.model_calls().len(), 1);
+}
+
+#[test]
 fn an_answer_written_beside_an_end_is_asked_about_when_the_owner_heard_nothing() {
     let mut h = Harness::new();
     h.owner_says("when does the lake close");

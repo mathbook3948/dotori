@@ -1,5 +1,5 @@
 {
-  "(system prompt)": 10631,
+  "(system prompt)": 10777,
   "add_fact": 1330,
   "answer_card": 724,
   "ask_owner_in_browser": 736,
@@ -9,6 +9,7 @@
   "edit_file": 849,
   "edit_instructions": 994,
   "edit_memory": 2163,
+  "end_turn": 357,
   "fetch_url": 1032,
   "fill_login": 1637,
   "list_cards": 463,

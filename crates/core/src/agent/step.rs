@@ -433,8 +433,19 @@ fn owes_words(topic: &Option<String>, conversation: &[Entry]) -> bool {
                 let already_shown = topic.is_none() && message.address.is_answer();
                 Some(!already_shown)
             }
-            Entry::ToolReturned { .. } | Entry::SubSessionReturned { .. } => Some(true),
-            _ => None,
+            Entry::DeliveryFailed { detail, .. } if detail == RETOLD || detail == REPEATED => {
+                Some(false)
+            }
+            Entry::ToolReturned { .. }
+            | Entry::SubSessionReturned { .. }
+            | Entry::Refused(_)
+            | Entry::DeliveryFailed { .. }
+            | Entry::ModelFailed { .. }
+            | Entry::ChannelEnded { .. } => Some(true),
+            Entry::Unsent { .. }
+            | Entry::Summarized { .. }
+            | Entry::Card(_)
+            | Entry::Recalled { .. } => None,
         })
         .unwrap_or(false)
 }

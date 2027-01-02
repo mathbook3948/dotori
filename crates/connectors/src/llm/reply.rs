@@ -36,7 +36,8 @@ pub(crate) struct Use {
 
 /// A call the connector answered before core saw it: one it turned down, such as `say` without a
 /// thread, or `end_turn`. Both are kept as turned down, so a linked PC on an older version still
-/// gives the provider a result for `end_turn`.
+/// gives the provider a result for `end_turn`. It gives it as a failed one, which changes nothing
+/// as the turn is over.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Rejected {
     pub(crate) id: String,
@@ -362,11 +363,9 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
         ToolSpec {
             name: ToolName::own(END_TURN),
             description: String::from(
-                "End your turn without sending anything. Call it, and write nothing else, when \
-                 nobody needs to hear more from you now: the owner has already read what came in, \
-                 or you have already said it. Nobody is told that you called it. Never call it \
-                 while a question, a result or a failure the owner has not heard of is open: send \
-                 that with `say`.",
+                "End your turn without a message, when nobody needs to hear more from you now. \
+                 Write nothing beside it. Never call it while a question, a result or a failure \
+                 the owner has not heard of is open: send that with `say`.",
             ),
             input_schema: String::from(
                 r#"{"type":"object","properties":{},"additionalProperties":false}"#,

@@ -58,7 +58,7 @@ fn the_request_asks_for_adaptive_thinking_auto_tools_and_default_fallbacks() {
         .collect();
     assert_eq!(names, vec!["say", "end_turn", "read_file"]);
     assert_eq!(
-        body["tools"][1]["input_schema"]["properties"]["path"]["type"],
+        body["tools"][2]["input_schema"]["properties"]["path"]["type"],
         "string"
     );
     assert_eq!(body["messages"][0]["role"], "user");
