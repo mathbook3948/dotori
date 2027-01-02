@@ -317,6 +317,7 @@ function TalkView({
   const track = useRef<ScrollTrack | null>(null);
   const still = useRef<{ readonly older: () => void }>(null);
   const [top, setTop] = useState<string | null>(null);
+  // react-doctor-disable-next-line react-doctor/rerender-state-only-in-handlers
   const [away, setAway] = useState(false);
   const [known, setKnown] = useState(0);
   const { height } = useWindowDimensions();

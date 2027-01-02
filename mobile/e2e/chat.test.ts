@@ -2290,7 +2290,7 @@ async function thrownUp(page: Page) {
   while (
     !(await list.evaluateAll(
       ([shown, arriving]) =>
-        shown !== undefined && arriving === undefined && shown.scrollTop > 0,
+        arriving === undefined && (shown?.scrollTop ?? 0) !== 0,
     ))
   ) {
     await Bun.sleep(20);

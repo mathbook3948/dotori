@@ -33,6 +33,7 @@ use crate::tool::Toolbox;
 
 struct Harness {
     state: AgentState,
+    topic: Option<String>,
     effects: Vec<Effect>,
     sent: u32,
 }
@@ -51,6 +52,7 @@ impl Harness {
                 },
                 capacity,
             ),
+            topic: None,
             effects: Vec::new(),
             sent: 0,
         }
@@ -61,6 +63,7 @@ impl Harness {
         let capacity = NonZeroUsize::new(16).expect("non-zero");
         let marked = marked.into_iter().map(|(e, m)| (None, e, m)).collect();
         Self {
+            topic: None,
             state: AgentState::resume(
                 fresh.state.wiring.clone(),
                 capacity,
@@ -145,7 +148,12 @@ impl Harness {
     }
 
     fn gather(&self) -> Option<GatherId> {
-        match &self.state.topic(&None).expect("default").phase {
+        match &self
+            .state
+            .topic(&self.topic)
+            .expect("the conversation")
+            .phase
+        {
             Phase::Thinking { gather, .. } => *gather,
             Phase::Replied { gather, .. } => Some(*gather),
             _ => None,
@@ -303,14 +311,24 @@ impl Harness {
     }
 
     fn call_in_flight(&self) -> CallId {
-        match self.state.topic(&None).expect("default").phase {
+        match self
+            .state
+            .topic(&self.topic)
+            .expect("the conversation")
+            .phase
+        {
             Phase::Thinking { call, .. } => call,
             _ => panic!("no model call in flight"),
         }
     }
 
     fn running_tool(&self) -> ToolRunId {
-        match &self.state.topic(&None).expect("default").phase {
+        match &self
+            .state
+            .topic(&self.topic)
+            .expect("the conversation")
+            .phase
+        {
             Phase::UsingTools { waiting, .. } | Phase::Stopping { waiting } => {
                 *waiting.keys().next().expect("a running tool")
             }
@@ -320,8 +338,8 @@ impl Harness {
 
     fn thread_of(&self, text: &str) -> ThreadRef {
         self.state
-            .topic(&None)
-            .expect("default")
+            .topic(&self.topic)
+            .expect("the conversation")
             .conversation
             .iter()
             .find_map(|entry| match entry {
@@ -2992,6 +3010,57 @@ fn a_remark_beside_an_end_is_asked_about_when_the_words_before_it_did_not_arrive
     h.model_ends_beside("That did not reach you.");
 
     assert_eq!(h.model_calls().len(), 1);
+}
+
+#[test]
+fn a_remark_beside_an_end_after_a_channel_told_its_progress_ends_the_turn_unasked() {
+    let trips = Some(String::from("trips"));
+    for works_between in [false, true] {
+        let mut h = Harness::new();
+        h.topic = trips.clone();
+        let incoming = Incoming {
+            topic: trips.clone(),
+            ..h.incoming("req:default:1", "topic", "compare three rooms")
+        };
+        h.feed(Event::Received {
+            channel: ChannelId::parse(TOPIC).expect("valid"),
+            incoming,
+            at: SystemTime::UNIX_EPOCH,
+            host: None,
+        });
+        h.gather_fires();
+        let thread = h.thread_of("compare three rooms");
+        h.model_says_there_is_more(vec![say(thread, "I read two pages so far.")]);
+        if works_between {
+            h.model_answers(vec![use_tool("t1"), say(thread, "Checking the third.")]);
+            h.tool_returns(Ok(String::from("done")));
+            h.model_says_there_is_more(vec![say(thread, "Three pages are read.")]);
+        }
+        h.effects.clear();
+
+        h.model_ends_beside("(progress shared, nothing to add)");
+
+        assert!(h.model_calls().is_empty());
+        assert!(!h.state.topic(&trips).expect("the channel").working());
+    }
+}
+
+#[test]
+fn a_promise_about_a_job_that_runs_does_not_call_the_model_again() {
+    let mut h = Harness::new();
+    h.owner_says("book a table");
+    let thread = h.thread_of("book a table");
+    h.model_answers(vec![Action::Delegate(SubSessionSpec {
+        title: String::from("booking"),
+        brief: String::from("book a table"),
+        ..SubSessionSpec::default()
+    })]);
+    h.owner_says("is it booked");
+
+    h.model_answers(vec![say(thread, "Not yet. You will hear when it is.")]);
+
+    assert!(h.model_calls().is_empty());
+    assert!(!h.state.topic(&None).expect("default").working());
 }
 
 #[test]

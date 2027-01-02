@@ -24,3 +24,9 @@ test("a word kept together by joiners is found", () => {
 test("nothing typed finds nothing", () => {
   expect(placesOf("tea", "  ")).toEqual([]);
 });
+
+test("a long text full of the word is marked all the way", () => {
+  const places = placesOf("a b ".repeat(20_000), "a");
+  expect(places).toHaveLength(20_000);
+  expect(places.at(-1)).toEqual({ from: 79_996, to: 79_997 });
+});
