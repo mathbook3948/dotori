@@ -123,12 +123,15 @@ pub(crate) fn rest_on(
     link_entities(tx, id, fact)
 }
 
-/// Has the fact `new` take the place of the fact `old`, which ends as `new` became true.
+/// Has the fact `new` take the place of the fact `old`, which ends as `new` became true, or as it
+/// began itself when `new` was true before it.
 pub(crate) fn replace(tx: &mut WriteTransaction<'_>, new: &str, old: &str) -> Result<(), String> {
     tx.execute(
         "MATCH (new:Fact {id: $new}), (old:Fact {id: $old}) \
          INSERT (new)-[:SUPERSEDES]->(old) \
-         SET old.valid_to_ms = coalesce(old.valid_to_ms, new.valid_from_ms)",
+         SET old.valid_to_ms = coalesce(old.valid_to_ms, \
+         CASE WHEN new.valid_from_ms < old.valid_from_ms THEN old.valid_from_ms \
+         ELSE new.valid_from_ms END)",
         &Parameters::from([("new", new), ("old", old)]),
     )
     .map_err(fail)?;

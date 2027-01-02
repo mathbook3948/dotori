@@ -76,11 +76,11 @@ impl Memory {
             };
             let found = graph.execute(
                 concat!(
-                    "MATCH (f:Fact)-[:ABOUT]->(e:Entity {kind: 'thing'}) WHERE ",
+                    "MATCH (e:Entity {kind: 'thing'}) WHERE e.name IN $names \
+                     OR EXISTS { MATCH (a:Alias)-[:ALIAS_OF*1..]->(e) WHERE a.name IN $names } \
+                     MATCH (f:Fact)-[:ABOUT]->(e) WHERE ",
                     graph::live!(),
-                    " AND (e.name IN $names \
-                     OR EXISTS { MATCH (a:Alias)-[:ALIAS_OF*1..]->(e) WHERE a.name IN $names }) \
-                     WITH DISTINCT f RETURN f.id \
+                    " WITH DISTINCT f RETURN f.id \
                      ORDER BY f.source = 'told' DESC, f.created_ms DESC, f.id LIMIT $most"
                 ),
                 &Parameters::from([
