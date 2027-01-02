@@ -218,7 +218,9 @@ pub(crate) fn read(
 
 fn open_code(program: &Path, account: Option<&Path>, hidden: &[String], version: String) -> Status {
     let mut command = account_command(RunnerKind::OpenCode, program, account, hidden);
-    command.args(["--standalone", "auth", "list"]);
+    command
+        .args(open_code_alone(&version))
+        .args(["auth", "list"]);
     let output = match run(command, LIMIT) {
         Ok(output) => output,
         Err(error) => {
@@ -239,6 +241,15 @@ fn open_code(program: &Path, account: Option<&Path>, hidden: &[String], version:
         version,
         account: None,
         plan: None,
+    }
+}
+
+fn open_code_alone(version: &str) -> &'static [&'static str] {
+    let first_version = version.trim_start_matches('v').starts_with("1.");
+    if first_version {
+        &[]
+    } else {
+        &["--standalone"]
     }
 }
 

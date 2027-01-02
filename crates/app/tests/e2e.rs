@@ -38,10 +38,8 @@ use support::home::drop_model;
 use support::home::home;
 use support::home::instructions;
 use support::home::keep;
-#[cfg(unix)]
 use support::home::kept;
 use support::home::part;
-#[cfg(unix)]
 use support::home::record_held;
 use support::home::recorded;
 use support::home::routines_named;
@@ -1275,7 +1273,6 @@ fn counted(home: &Path, seconds: u32) -> (PathBuf, String) {
     (ran, command)
 }
 
-#[cfg(unix)]
 fn times(ran: &Path) -> usize {
     std::fs::read_to_string(ran).map_or(0, |lines| lines.lines().count())
 }
@@ -1309,9 +1306,30 @@ async fn a_turn_cut_off_while_a_command_ran_goes_on_after_a_restart_and_runs_it_
     assert_eq!(times(&ran), 1);
 }
 
+/// A command that writes a line to the file `ran`, and then goes on until the file `ends` is
+/// there.
+#[cfg(unix)]
+fn goes_on_until(ran: &Path, ends: &Path) -> String {
+    format!(
+        "echo ran >> '{}'; until [ -e '{}' ]; do sleep 0.1; done",
+        ran.display(),
+        ends.display()
+    )
+}
+
+/// A command that writes a line to the file `ran`, and then goes on until the file `ends` is
+/// there. `ping` is what waits, as `timeout` refuses to without a console.
+#[cfg(windows)]
+fn goes_on_until(ran: &Path, ends: &Path) -> String {
+    format!(
+        "echo ran>>\"{}\"& for /L %i in (0,0,1) do @if exist \"{}\" (exit 0) else ping -n 2 127.0.0.1 >nul",
+        ran.display(),
+        ends.display()
+    )
+}
+
 /// Two PCs, of which the first ran the main session when it started a command that goes on until
 /// `ends` is there.
-#[cfg(unix)]
 struct CutOff {
     first: Running,
     window: Window,
@@ -1333,7 +1351,6 @@ fn lets_main_go(home: &Path) {
     );
 }
 
-#[cfg(unix)]
 impl CutOff {
     /// The command runs, and the first PC still has the main session.
     async fn soon(name: &str) -> Self {
@@ -1348,11 +1365,7 @@ impl CutOff {
             let _ = std::fs::remove_file(left);
         }
         let model = model::start(Script {
-            command: format!(
-                "echo ran >> '{}'; until [ -e '{}' ]; do sleep 0.1; done",
-                ran.display(),
-                ends.display()
-            ),
+            command: goes_on_until(&ran, &ends),
             purpose: String::from("확인 문구를 써요"),
             pc: Some(String::from("first-pc")),
             think: Duration::from_millis(50),
@@ -1415,7 +1428,6 @@ impl CutOff {
     }
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_command_ended() {
     let mut cut = CutOff::by_a_move("cut-off").await;
@@ -1427,7 +1439,6 @@ async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_co
     assert_eq!(times(&cut.ran), 1);
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pc_that_takes_the_main_session_back_tells_how_the_command_it_cut_off_ended() {
     let mut cut = CutOff::by_a_move("cut-off-back").await;
@@ -1685,12 +1696,11 @@ async fn a_long_command_the_owner_allowed_on_a_card_is_told_once_it_ended() {
     assert_eq!(times(&ran), 2);
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pc_that_quits_while_a_command_runs_lets_the_next_pc_answer_at_once() {
     let mut cut = CutOff::soon("cut-off-quit").await;
 
-    signal(&cut.first, "-TERM");
+    let _asking = Window::ask_to_quit(&cut.first.home).await;
     cut.there.reply(model::UNKNOWN).await;
     cut.there.say("안녕").await;
     cut.there.reply(model::OTHER).await;
@@ -1706,7 +1716,6 @@ async fn a_pc_that_quits_while_a_command_runs_lets_the_next_pc_answer_at_once() 
     assert_eq!(times(&cut.ran), 1);
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pc_that_gets_the_main_session_back_answers_while_its_command_still_runs() {
     let mut cut = CutOff::by_a_move("cut-off-again").await;
@@ -1874,25 +1883,21 @@ async fn a_card_waits_on_the_pc_that_runs_the_main_session_next() {
     there.reply(model::ROUTINE_ALLOWED).await;
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_goes_on_where_the_main_session_goes_when_its_pc_quits() {
     a_card_outlives_its_pc("cards-quit", None, false).await;
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_goes_on_also_when_its_pc_quits_right_after_the_main_session_left_it() {
     a_card_outlives_its_pc("cards-left", None, true).await;
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_goes_on_also_when_the_next_pc_stores_its_record_late() {
     a_card_outlives_its_pc("cards-late", Some(Duration::from_millis(2500)), false).await;
 }
 
-#[cfg(unix)]
 async fn a_card_outlives_its_pc(name: &str, stored_after: Option<Duration>, moved_before: bool) {
     let first = home(name);
     let model = model::start(Script {
@@ -1960,7 +1965,7 @@ async fn a_card_outlives_its_pc(name: &str, stored_after: Option<Duration>, move
         lets_main_go(&first);
         until("the first PC lets go", || !holds_main(&first)).await;
     }
-    signal(&running, "-TERM");
+    let _asking = Window::ask_to_quit(&first).await;
     running.daemon.wait().await.expect("ended");
     until("the main session moves", || holds_main(&later)).await;
 
