@@ -19,6 +19,7 @@ use crate::settings::choices;
 use crate::window::form;
 use crate::window::input::TextInput;
 use crate::window::motion::SWITCH;
+use crate::window::parts::icon_button;
 use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
@@ -174,6 +175,17 @@ pub(super) fn row_button(
         })
         .when(!ready, |button| button.text_color(theme.muted))
         .child(label)
+}
+
+/// The icon button at the end of a settings row, faint while it does nothing.
+pub(super) fn row_icon_button(
+    theme: &Theme,
+    id: &'static str,
+    icon: &'static str,
+    name: &'static str,
+    ready: bool,
+) -> gpui::Stateful<Div> {
+    icon_button(id, icon, name, theme).when(!ready, |button| button.opacity(0.4).cursor_default())
 }
 
 pub(super) fn edit_actions(cancel: gpui::Stateful<Div>, save: gpui::Stateful<Div>) -> Div {

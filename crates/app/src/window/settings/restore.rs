@@ -22,6 +22,7 @@ use super::Note;
 use super::SettingsView;
 use super::fields::field_box;
 use super::fields::row_button;
+use super::fields::row_icon_button;
 use crate::backup;
 use crate::backup::Refused;
 use crate::home::Home;
@@ -31,6 +32,7 @@ use crate::peers;
 use crate::settings::Settings;
 use crate::when;
 use crate::window::focus::TabStopExt;
+use crate::window::icons::IMPORT_ICON;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::modal;
@@ -132,7 +134,7 @@ impl SettingsView {
                 }))
                 .into_any_element()
         });
-        let restore = row_button(theme, "backup-restore", said.restore, ready)
+        let restore = row_icon_button(theme, "backup-restore", IMPORT_ICON, said.restore, ready)
             .in_tab_order(theme)
             .on_click(cx.listener(|view, _, window, cx| view.pick_backup(window, cx)))
             .into_any_element();

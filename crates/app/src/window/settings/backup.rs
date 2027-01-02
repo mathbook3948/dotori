@@ -19,11 +19,12 @@ use jiff::tz::TimeZone;
 use super::Note;
 use super::SettingsView;
 use super::fields::field_box;
-use super::fields::row_button;
+use super::fields::row_icon_button;
 use crate::backup;
 use crate::when;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
+use crate::window::icons::EXPORT_ICON;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::memory;
@@ -113,11 +114,18 @@ impl SettingsView {
                 self.restore.note().map(SharedString::new_static)
             }
         };
-        let button = row_button(theme, "backup-export", said.backup_export, !busy)
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _, window, cx| view.start_backup(window, cx)));
+        let button = row_icon_button(
+            theme,
+            "backup-export",
+            EXPORT_ICON,
+            said.backup_export,
+            !busy,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, window, cx| view.start_backup(window, cx)));
         let buttons = div()
             .flex()
+            .items_center()
             .gap_2()
             .children(self.restore_buttons(theme, !busy, cx))
             .child(button);
