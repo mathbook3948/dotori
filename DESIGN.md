@@ -356,7 +356,8 @@ size:
   attachment-sent-wide: 360px
   qr: 200px
   qr-beside: 280px
-  quote-least: 120px
+  quote: 280px
+  quote-lap: 12px
   edge: 20px
   send: 34px
   status: 20px

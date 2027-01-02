@@ -32,6 +32,7 @@ export const INPUT_ROWS = Platform.select({ web: 1 });
 export const TOUCHES_STEER = Platform.OS === "web";
 
 export const ICON = 20;
+const LAPPED = -(size["quote-lap"] + spacing.xs);
 export const ICON_SMALL = 14;
 export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
@@ -1276,8 +1277,7 @@ function sheet(scheme: Scheme) {
     ownerText: { color: palette["on-owner"], ...typography.body },
     quoted: {
       flexDirection: "row",
-      alignSelf: "stretch",
-      minWidth: size["quote-least"],
+      maxWidth: size.quote,
       alignItems: "flex-start",
       gap: spacing.sm,
       paddingHorizontal: spacing.md,
@@ -1285,7 +1285,12 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.xl,
       backgroundColor: palette.bubble,
     },
-    answerBubble: { minWidth: size["quote-least"] },
+    quotedLapped: {
+      paddingBottom: size["quote-lap"] + spacing.md,
+      marginBottom: LAPPED,
+    },
+    lapping: { boxShadow: `0 0 0 ${String(spacing.ring)}px ${palette.canvas}` },
+    quotedSaid: { flexShrink: 1 },
     quoteSaid: { flexGrow: 1, width: 0 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },

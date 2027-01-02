@@ -52,7 +52,6 @@ mod table;
 pub(crate) mod theme;
 mod themes;
 mod tokens;
-mod topped;
 mod wheel;
 
 use std::borrow::Cow;

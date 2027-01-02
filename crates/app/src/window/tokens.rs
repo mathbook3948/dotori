@@ -71,11 +71,13 @@ pub(crate) const ATTACHMENT_SENT: f32 = 200.;
 pub(crate) const ATTACHMENT_SENT_WIDE: f32 = 360.;
 /// `size.qr`: the side of a link code drawn as a QR code.
 pub(crate) const QR: f32 = 200.;
-/// `size.quote-least`: the least width of a message that answers a line and of that line over it.
-pub(crate) const QUOTE_LEAST: f32 = 120.;
 /// `size.qr-beside`: the least width of what stands beside a QR code; narrower, it goes under
 /// the code.
 pub(crate) const QR_BESIDE: f32 = 280.;
+/// `size.quote`: the widest the line a message answers shows, its words cut past that.
+pub(crate) const QUOTE: f32 = 280.;
+/// `size.quote-lap`: how far the message that answers a line lies over that line's box.
+pub(crate) const QUOTE_LAP: f32 = 12.;
 /// `size.edge`: how far the conversation sits in from the sides of its column.
 pub(crate) const EDGE: f32 = 20.;
 /// `size.send`: the round buttons of the composer and over the conversation's end.

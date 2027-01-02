@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Line, Quote } from "../link/link";
 import { persona } from "../persona";
-import { palettes, type Scheme } from "../theme";
+import { palettes, size, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON, type Sheet } from "./look";
 import { typedOf } from "./drawn";
@@ -50,26 +50,45 @@ function Words({
 
 export function Quoted({
   quote,
+  laps,
   styles,
   scheme,
   onQuote,
 }: {
   readonly quote: Quote;
+  readonly laps: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onQuote: (quote: Quote) => void;
 }) {
+  const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   return (
     <Pressable
       testID="quote"
       accessibilityRole="button"
       accessibilityLabel={words.toQuoted}
       onPress={() => onQuote(quote)}
-      style={styles.quoted}
+      style={[styles.quoted, laps ? styles.quotedLapped : null]}
     >
-      <QuoteText quote={quote} styles={styles} scheme={scheme} />
+      <Icon
+        name="arrow-undo-outline"
+        size={size["button-small-icon"]}
+        color={palettes[scheme].muted}
+      />
+      <View style={styles.quotedSaid}>
+        <Text style={styles.quoteBy} numberOfLines={1}>
+          {speakerOf(quote, look.name)}
+        </Text>
+        <Text style={styles.quoteText} numberOfLines={1}>
+          {openingOf(quote).replace(/\s+/g, " ")}
+        </Text>
+      </View>
     </Pressable>
   );
+}
+
+function speakerOf(quote: Quote, assistant: string) {
+  return quote.by === "owner" ? words.me : assistant;
 }
 
 export function QuoteText({
@@ -82,7 +101,6 @@ export function QuoteText({
   readonly scheme: Scheme;
 }) {
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
-  const by = quote.by === "owner" ? words.me : look.name;
   return (
     <>
       <Icon
@@ -92,7 +110,7 @@ export function QuoteText({
       />
       <View style={styles.quoteSaid}>
         <Text style={styles.quoteBy} numberOfLines={1}>
-          {by}
+          {speakerOf(quote, look.name)}
         </Text>
         <Text
           style={styles.quoteText}

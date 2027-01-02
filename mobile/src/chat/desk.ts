@@ -15,6 +15,7 @@ import { sheets, type Sheet } from "./look";
 
 const TIGHT = spacing.rise;
 const BUBBLE_SIDE = 14;
+const LAPPED = -(size["quote-lap"] + spacing.sm);
 const ROW_SIDE = 10;
 const THREE = 3;
 const MARK = 16;
@@ -204,6 +205,10 @@ function desk(scheme: Scheme): Sheet {
     quoted: {
       ...phone.quoted,
       paddingVertical: TIGHT,
+    },
+    quotedLapped: {
+      paddingBottom: size["quote-lap"] + spacing.sm,
+      marginBottom: LAPPED,
     },
     rich: { ...phone.rich, ...rows },
     tableRow: { ...phone.tableRow, gap: spacing.xl + spacing.xs },

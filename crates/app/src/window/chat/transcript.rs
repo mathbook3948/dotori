@@ -13,6 +13,7 @@ use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
 use gpui::AnimationExt;
 use gpui::AnyElement;
+use gpui::BoxShadow;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;
@@ -23,10 +24,10 @@ use gpui::MouseDownEvent;
 use gpui::SharedString;
 use gpui::Window;
 use gpui::div;
+use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
-use gpui::rems;
 
 use crate::routines;
 use crate::routines::ROUTINE;
@@ -51,11 +52,10 @@ use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::MESSAGE_RADIUS;
-use crate::window::tokens::QUOTE_LEAST;
+use crate::window::tokens::QUOTE_LAP;
+use crate::window::tokens::RING;
 use crate::window::tokens::SMALL_BUTTON_ICON;
 use crate::window::tokens::SMALL_BUTTON_SIDE;
-use crate::window::topped::Widest;
-use crate::window::topped::topped;
 use crate::worded::outcome::came;
 use crate::worded::outcome::page_card_said;
 use crate::words::words;
@@ -82,6 +82,16 @@ fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
         .bg(theme.owner)
         .text_color(theme.on_owner)
         .child(written(text, Writer::Person, theme, pen))
+}
+
+fn canvas_rim(theme: &Theme) -> BoxShadow {
+    BoxShadow {
+        color: theme.canvas.into(),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(RING),
+        inset: false,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -593,7 +603,17 @@ impl ChatView {
         pen: &Pen,
         cx: &mut Context<Self>,
     ) -> Div {
-        let widest = Widest::default();
+        let laps = quote.is_some() && files.is_empty();
+        let quoted = quote.cloned().map(|quote| {
+            let said = reply::quoted_said(theme, format!("quoted-{n}"), &quote)
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    view.go_to_quoted(&quote, cx);
+                }));
+            reply::quoted(theme, laps, said)
+                .debug_selector(move || format!("quote-{n}"))
+                .when(!laps, |quoted| quoted.mb_2())
+        });
         let said = div()
             .flex()
             .flex_col()
@@ -602,7 +622,6 @@ impl ChatView {
             .when(!files.is_empty(), |line| {
                 line.child(
                     self.sent_chips(theme, n, files, Edge::End, cx)
-                        .telling(&widest)
                         .max_w(relative(0.8)),
                 )
             })
@@ -612,23 +631,19 @@ impl ChatView {
                         ("owner", n),
                         text,
                         Edge::End,
-                        owner_bubble(theme, text, pen).debug_selector(move || format!("owner-{n}")),
+                        owner_bubble(theme, text, pen)
+                            .debug_selector(move || format!("owner-{n}"))
+                            .when(laps, |bubble| bubble.shadow(vec![canvas_rim(theme)])),
                     )
-                    .at_least(px(if quote.is_some() { QUOTE_LEAST } else { 0. }))
-                    .telling(&widest)
                     .max_w(relative(0.8)),
                 )
             });
-        let Some(quote) = quote.cloned() else {
-            return said;
-        };
-        let quoted = reply::quoted(theme, format!("quoted-{n}"), &quote)
-            .w_full()
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                view.go_to_quoted(&quote, cx);
-            }));
-        div().child(topped(quoted, rems(0.5), px(QUOTE_LEAST), &widest, said))
+        div()
+            .flex()
+            .flex_col()
+            .items_end()
+            .children(quoted)
+            .child(said.w_full().when(laps, |said| said.mt(px(-QUOTE_LAP))))
     }
 }
 
