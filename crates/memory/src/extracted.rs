@@ -34,9 +34,11 @@ pub struct RecordLine {
     pub topic: Option<String>,
 }
 
-/// A fact extraction found, and the fact it replaces, if any.
+/// A fact extraction found, the fact in memory that already says it, if any, and the fact it
+/// replaces, if any.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Extracted {
+    pub known: Option<String>,
     pub replaces: Option<String>,
     pub fact: NewFact,
 }
@@ -185,7 +187,8 @@ impl Memory {
     /// owner's words in memory is dropped, and a fact left with none is not put. A fact that
     /// replaces one that ended, is gone, or was already replaced in this write is not put
     /// either. A fact with the same words as the one it replaces rests on its records too
-    /// instead.
+    /// instead, and one a fact in force already says has that fact rest on them and replace the
+    /// other.
     pub async fn keep_extracted(
         self: &Arc<Self>,
         read: Vec<String>,
@@ -203,9 +206,11 @@ impl Memory {
                 .iter()
                 .flat_map(|found| found.fact.evidence.iter().cloned())
                 .collect();
-            let replaced: Vec<String> = found
+            let named: Vec<String> = found
                 .iter()
-                .filter_map(|found| found.replaces.clone())
+                .flat_map(|found| [&found.known, &found.replaces])
+                .flatten()
+                .cloned()
                 .collect();
             let mut tx = graph.begin_write()?;
             let owners = graph::ids(
@@ -220,7 +225,7 @@ impl Memory {
                 .execute(
                     "MATCH (f:Fact) WHERE f.id IN $ids AND f.valid_to_ms IS NULL \
                      RETURN f.id, f.text",
-                    &Parameters::from([("ids", graph::strings(&replaced))]),
+                    &Parameters::from([("ids", graph::strings(&named))]),
                 )
                 .map_err(fail)?
                 .rows()
@@ -228,7 +233,12 @@ impl Memory {
                 .filter_map(|row| Some((text(&row[0])?, text(&row[1])?)))
                 .collect();
             let mut kept = Vec::new();
-            for Extracted { replaces, mut fact } in found {
+            for Extracted {
+                known,
+                replaces,
+                mut fact,
+            } in found
+            {
                 fact.evidence.retain(|id| owners.contains(id));
                 if fact.evidence.is_empty() {
                     continue;
@@ -241,6 +251,14 @@ impl Memory {
                         Some(_) => Some(old),
                     },
                 };
+                if let Some(known) = known.filter(|known| live.contains_key(known)) {
+                    facts::rest_on(&mut tx, &known, &fact)?;
+                    if let Some(old) = old {
+                        facts::replace(&mut tx, &known, &old)?;
+                    }
+                    kept.push(known);
+                    continue;
+                }
                 let words = analyzer.terms(&fact.text).join(" ");
                 kept.push(facts::put_in(
                     &mut tx,

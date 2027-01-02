@@ -874,6 +874,8 @@ mod putting;
 
 pub(crate) use putting::entity_id;
 pub(crate) use putting::put_in;
+pub(crate) use putting::replace;
+pub(crate) use putting::rest_on;
 
 #[cfg(test)]
 #[path = "facts.test.rs"]

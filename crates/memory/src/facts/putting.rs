@@ -58,28 +58,7 @@ pub(crate) fn put_in(
         )?
         .pop()
     {
-        let rests_on = graph::ids(
-            &tx.execute(
-                "MATCH (:Fact {id: $id})-[:EVIDENCE]->(r:Record) RETURN r.id",
-                &Parameters::from([("id", same.as_str())]),
-            )
-            .map_err(fail)?,
-        )?;
-        let more: Vec<String> = fact
-            .evidence
-            .iter()
-            .filter(|id| !rests_on.contains(id))
-            .cloned()
-            .collect();
-        tx.execute(
-            "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
-            &Parameters::from([
-                ("id", Value::from(same.as_str())),
-                ("ids", graph::strings(&more)),
-            ]),
-        )
-        .map_err(fail)?;
-        link_entities(tx, &same, fact)?;
+        rest_on(tx, &same, fact)?;
         return Ok(same);
     }
     let (model, vector) = match vector {
@@ -112,19 +91,48 @@ pub(crate) fn put_in(
     .map_err(fail)?;
     link_entities(tx, id, fact)?;
     if let Some(old) = old {
-        tx.execute(
-            "MATCH (new:Fact {id: $id}), (old:Fact {id: $old}) \
-             INSERT (new)-[:SUPERSEDES]->(old) \
-             SET old.valid_to_ms = coalesce(old.valid_to_ms, $from)",
-            &Parameters::from([
-                ("id", Value::from(id)),
-                ("old", Value::from(old)),
-                ("from", Value::from(fact.valid_from_ms)),
-            ]),
-        )
-        .map_err(fail)?;
+        replace(tx, id, old)?;
     }
     Ok(id.to_owned())
+}
+
+/// Has the fact `id` rest on the records of `fact`, which says the same, and names what it names.
+pub(crate) fn rest_on(
+    tx: &mut WriteTransaction<'_>,
+    id: &str,
+    fact: &NewFact,
+) -> Result<(), String> {
+    let rests_on = graph::ids(
+        &tx.execute(
+            "MATCH (:Fact {id: $id})-[:EVIDENCE]->(r:Record) RETURN r.id",
+            &Parameters::from([("id", id)]),
+        )
+        .map_err(fail)?,
+    )?;
+    let more: Vec<String> = fact
+        .evidence
+        .iter()
+        .filter(|id| !rests_on.contains(id))
+        .cloned()
+        .collect();
+    tx.execute(
+        "MATCH (f:Fact {id: $id}), (r:Record) WHERE r.id IN $ids INSERT (f)-[:EVIDENCE]->(r)",
+        &Parameters::from([("id", Value::from(id)), ("ids", graph::strings(&more))]),
+    )
+    .map_err(fail)?;
+    link_entities(tx, id, fact)
+}
+
+/// Has the fact `new` take the place of the fact `old`, which ends as `new` became true.
+pub(crate) fn replace(tx: &mut WriteTransaction<'_>, new: &str, old: &str) -> Result<(), String> {
+    tx.execute(
+        "MATCH (new:Fact {id: $new}), (old:Fact {id: $old}) \
+         INSERT (new)-[:SUPERSEDES]->(old) \
+         SET old.valid_to_ms = coalesce(old.valid_to_ms, new.valid_from_ms)",
+        &Parameters::from([("new", new), ("old", old)]),
+    )
+    .map_err(fail)?;
+    Ok(())
 }
 
 fn link_entities(tx: &mut WriteTransaction<'_>, id: &str, fact: &NewFact) -> Result<(), String> {

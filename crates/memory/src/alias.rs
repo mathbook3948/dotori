@@ -15,6 +15,7 @@ use rhizodb::WriteTransaction;
 
 use super::Memory;
 use super::Redo;
+use super::facts::FoundFact;
 use super::graph;
 use super::graph::Graph;
 use super::graph::fail;
@@ -58,6 +59,40 @@ impl Memory {
         )
         .await
         .map(|mut cards| cards.pop())
+    }
+
+    /// The facts in force about the things `names`, each told by its name or another name it has,
+    /// at most `most`: first those the owner had dotori note down, then the newest.
+    pub async fn facts_about(
+        self: &Arc<Self>,
+        names: Vec<String>,
+        most: usize,
+    ) -> Result<Vec<FoundFact>, String> {
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let Some(graph) = memory.caught_up(&mut state)? else {
+                return Ok(Vec::new());
+            };
+            let found = graph.execute(
+                concat!(
+                    "MATCH (f:Fact)-[:ABOUT]->(e:Entity {kind: 'thing'}) WHERE ",
+                    graph::live!(),
+                    " AND (e.name IN $names \
+                     OR EXISTS { MATCH (a:Alias)-[:ALIAS_OF*1..]->(e) WHERE a.name IN $names }) \
+                     WITH DISTINCT f RETURN f.id \
+                     ORDER BY f.source = 'told' DESC, f.created_ms DESC, f.id LIMIT $most"
+                ),
+                &Parameters::from([
+                    ("names", graph::strings(&names)),
+                    ("most", graph::count_value(most)),
+                    graph::now(),
+                ]),
+            )?;
+            graph.found_facts(&graph::ids(&found)?)
+        })
+        .await
+        .map_err(|error| error.to_string())?
     }
 
     /// The entities of `kind` that the facts `facts` are about or mention, but `except`.
@@ -153,7 +188,8 @@ impl Memory {
     /// their groups, and marks every entity in `tidied` as compared in the tidying round `round`,
     /// in one write. Joined entities must be of one kind. An entity joined into another brings
     /// its groups along, and one put in a group after it was joined puts the entity it joined.
-    /// An entity the owner took out of a group stays out.
+    /// An entity the owner took out of a group stays out. The facts about an entity joined into
+    /// another are compared once more, now that they are about the same one as its facts.
     pub async fn tidy_entities(
         self: &Arc<Self>,
         round: i64,
@@ -491,6 +527,11 @@ pub(crate) fn take_in(
         }
     }
     super::group::take_groups(tx, keep, other)?;
+    tx.execute(
+        "MATCH (f:Fact)-[:ABOUT]->(:Entity {id: $other}) SET f.tidied = NULL",
+        &pair,
+    )
+    .map_err(fail)?;
     tx.execute(
         "MATCH (a:Alias {id: $alias}), (o:Entity {id: $other}) \
          SET a.shared = $shared DETACH DELETE o",
