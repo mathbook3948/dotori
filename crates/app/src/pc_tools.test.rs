@@ -10,7 +10,6 @@ use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::peer::now;
 use dotori_connectors::tool::basic::Commands;
-#[cfg(unix)]
 use dotori_connectors::tool::basic::READ_COMMAND;
 use dotori_connectors::tool::basic::READ_FILE;
 use dotori_connectors::tool::basic::RUN_SHELL;
@@ -1118,17 +1117,21 @@ async fn the_judge_reads_which_provider_runs_a_job_and_on_which_pc() {
     assert!(model.told_pcs()[1]["system"].is_string());
 }
 
-#[cfg(unix)]
 fn until_there(ends: &str) -> String {
-    format!("echo begun; until [ -e {ends} ]; do sleep 0.05; done; echo done")
+    if cfg!(windows) {
+        format!(
+            "echo begun& for /L %i in (0,0,1) do @if exist {ends} (echo done& exit 0) \
+             else ping -n 2 127.0.0.1 >nul"
+        )
+    } else {
+        format!("echo begun; until [ -e {ends} ]; do sleep 0.05; done; echo done")
+    }
 }
 
-#[cfg(unix)]
 fn impatient(pc: &mut PcTools) {
     pc.basic.patience = Duration::from_millis(300);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_long_command_on_another_pc_goes_on_and_any_pc_of_the_owner_hears_how_it_ended() {
     let (office, home) = linked_with("long", &["main"], SILENT, false, impatient).await;
@@ -1154,7 +1157,6 @@ async fn a_long_command_on_another_pc_goes_on_and_any_pc_of_the_owner_hears_how_
     }
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn the_end_of_a_command_on_this_pc_is_told_to_a_pc_that_does_not_run_the_main_session() {
     let (office, home) = linked_with("left-long", &["main"], SILENT, false, impatient).await;
@@ -1188,7 +1190,6 @@ async fn a_command_the_other_pc_does_not_know_or_whose_pc_was_taken_away_has_end
     assert!(end.detail.contains("took away"), "{end}");
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_pc_that_cannot_ask_for_the_end_gets_the_command_stopped_at_the_limit() {
     let (office, home) = linked_with("older", &["main"], SILENT, false, |pc| {

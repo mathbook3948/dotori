@@ -978,6 +978,26 @@ async fn a_command_of_an_earlier_dotori_is_told_as_ended_and_not_waited_for() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn how_a_command_ended_is_known_without_waiting_once_it_did() {
+    let (tools, _) = impatient();
+    let (_, id) = left_going(&tools, json!({ "command": "echo first; sleep 30" })).await;
+    let commands = &tools.basic.commands;
+    assert!(commands.ended(&id).is_none());
+
+    commands.end_with_dotori().await;
+
+    let end = commands.ended(&id).expect("ended").expect_err("stopped");
+    let end = ToolError::from(end).detail;
+    assert!(end.contains("dotori on that PC quit"), "{end}");
+    assert!(
+        end.contains(&format!("This was command {id}: echo first")),
+        "{end}"
+    );
+    assert!(commands.ended("gone").expect("not running").is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_command_that_goes_on_never_shows_a_secret() {
     let (tools, _) = impatient();
     let input = json!({

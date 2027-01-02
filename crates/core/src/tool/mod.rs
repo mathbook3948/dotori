@@ -246,6 +246,10 @@ pub trait Ends: Send + Sync + 'static {
     /// Waits until `running` ended, however long that takes and also while its PC is away, and
     /// gives what came of it. Work that ended with the dotori it ran in is an error.
     fn end_of(&self, running: Running) -> BoxFuture<'_, Result<ToolOutput, ToolError>>;
+
+    /// What came of `running` when that is already known on this PC. An agent that stops asks
+    /// this, because whoever goes on after it may no longer reach this PC.
+    fn ended(&self, running: &Running) -> Option<Result<ToolOutput, ToolError>>;
 }
 
 impl ToolOutput {

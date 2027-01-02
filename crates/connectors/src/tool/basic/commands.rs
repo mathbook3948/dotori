@@ -75,6 +75,12 @@ impl Started {
         )
     }
 
+    fn named(&self, came: Came) -> Result<String, Told> {
+        let which = format!("This was command {}: {}", self.id, self.line);
+        came.map(|text| format!("{text}\n{which}"))
+            .map_err(|why| Told::from(format!("{why}\n{which}")))
+    }
+
     async fn end(mut self) -> Option<Came> {
         let came = self.came.wait_for(Option::is_some).await.ok()?;
         came.clone()
@@ -299,12 +305,19 @@ impl Commands {
         let Some(started) = self.find(id) else {
             return Err(ended_with_dotori());
         };
-        let which = format!("This was command {id}: {}", started.line);
-        match started.end().await {
-            Some(Ok(text)) => Ok(format!("{text}\n{which}")),
-            Some(Err(why)) => Err(Told::from(format!("{why}\n{which}"))),
+        match started.clone().end().await {
+            Some(came) => started.named(came),
             None => Err(ended_with_dotori()),
         }
+    }
+
+    /// How the command `id` ended, or none while it runs.
+    pub fn ended(&self, id: &str) -> Option<Result<String, Told>> {
+        let Some(started) = self.find(id) else {
+            return Some(Err(ended_with_dotori()));
+        };
+        let came = started.came.borrow().clone();
+        came.map(|came| started.named(came))
     }
 
     /// How the command `id` goes, or which commands run when none is named.
