@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 import { bindgenOf, packagesIn, pageOf, sourcesOf } from "../tools/page";
 
 test("the page starts the Rust link before the app", () => {
-  const html = `<head></head><body><script src="/_expo/app.js" defer></script></body>`;
+  const html = `<head><meta name="viewport" content="width=device-width"></head><body><script src="/_expo/app.js" defer></script></body>`;
   const page = pageOf(html);
   expect(page).toContain('<meta name="dotori-app" content="/_expo/app.js">');
   expect(page).toContain('<script type="module" src="/start.js"></script>');
   expect(page).not.toContain("defer");
+  expect(page).toContain('content="width=device-width, viewport-fit=cover"');
+  expect(page).toMatch(/<body><script>.*dotori\.tint.*<\/script>/s);
   expect(() => pageOf("<head></head>")).toThrow();
 });
 

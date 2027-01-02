@@ -30,6 +30,7 @@ pub use forgetting::Described;
 pub use forgetting::Forgot;
 pub use forgetting::Forgotten;
 pub use forgetting::Taken;
+pub use forgetting::Told;
 pub use past::Numbered;
 pub use past::Past;
 pub use past::Stretch;

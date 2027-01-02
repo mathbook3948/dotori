@@ -374,6 +374,7 @@ async fn a_lookup_that_takes_too_long_attaches_nothing() {
         wait: Duration::from_millis(50),
         load_wait: LOAD_WAIT,
         kept: Mutex::default(),
+        erased: Mutex::default(),
         records: OnceLock::new(),
     };
     let started = Instant::now();
@@ -408,6 +409,7 @@ fn slow_facts(after: Duration, looked_up: Arc<AtomicUsize>) -> Recall {
         wait: Duration::from_millis(50),
         load_wait: LOAD_WAIT,
         kept: Mutex::default(),
+        erased: Mutex::default(),
         records: OnceLock::new(),
     }
 }
@@ -495,6 +497,7 @@ async fn a_slow_lookup_does_not_keep_memory_from_the_messages_after_it() {
         wait: Duration::from_millis(50),
         load_wait: LOAD_WAIT,
         kept: Mutex::default(),
+        erased: Mutex::default(),
         records: OnceLock::new(),
     };
 
@@ -530,6 +533,7 @@ async fn loading_the_model_does_not_count_toward_the_lookup_wait() {
         wait: Duration::from_millis(50),
         load_wait: Duration::from_secs(5),
         kept: Mutex::default(),
+        erased: Mutex::default(),
         records: OnceLock::new(),
     };
 
@@ -554,6 +558,7 @@ async fn a_model_that_does_not_load_in_time_still_lets_the_lookups_run() {
         wait: Duration::from_millis(50),
         load_wait: Duration::from_millis(50),
         kept: Mutex::default(),
+        erased: Mutex::default(),
         records: OnceLock::new(),
     };
     let started = Instant::now();
@@ -596,6 +601,7 @@ async fn the_model_stays_ready_while_the_lookups_run() {
         wait: WAIT,
         load_wait: LOAD_WAIT,
         kept: Mutex::default(),
+        erased: Mutex::default(),
         records: OnceLock::new(),
     };
 
@@ -628,6 +634,7 @@ async fn messages_already_looked_up_do_not_load_the_model() {
         wait: WAIT,
         load_wait: LOAD_WAIT,
         kept: Mutex::default(),
+        erased: Mutex::default(),
         records: OnceLock::new(),
     };
     let conversation = [owner("m1", "아이스로")];
@@ -913,4 +920,59 @@ async fn kept_soon(store: &SqliteStore, count: usize) -> Vec<Entry> {
     })
     .await
     .expect("kept")
+}
+
+#[tokio::test]
+async fn an_erased_fact_leaves_the_messages_that_got_it_and_the_others_stay() {
+    let asked = Asked::answering(Ok(vec![
+        fact("f1", "커피는 아이스로 마신다"),
+        fact("f2", "우유 대신 두유를 마신다"),
+    ]));
+    let recall = asked.recall();
+    let conversation = vec![owner("m1", "커피 주문해 줘")];
+    let zone = TimeZone::UTC;
+    let attach = || recall.attach(None, &conversation, Room::DEFAULT, &zone, Late::Attached);
+    attach().await;
+
+    recall.let_go(&[String::from("f1")]);
+    let attached = attach().await;
+    assert_eq!(attached.len(), 1);
+    assert!(!attached[0].text.contains("아이스"), "{attached:?}");
+    assert!(attached[0].text.contains("[fact f2]"), "{attached:?}");
+
+    recall.let_go(&[String::from("f2")]);
+    assert_eq!(attach().await, Vec::new());
+}
+
+#[tokio::test]
+async fn a_fact_erased_while_it_is_looked_up_is_not_attached() {
+    let (answer, waits) = tokio::sync::oneshot::channel::<()>();
+    let waits = Mutex::new(Some(waits));
+    let recall = Recall::new(
+        Arc::new(move |_| {
+            let waits = waits
+                .lock()
+                .expect("unpoisoned")
+                .take()
+                .expect("one lookup");
+            Box::pin(async move {
+                waits.await.expect("answered");
+                Ok(vec![fact("f1", "커피는 아이스로 마신다")])
+            })
+        }),
+        loaded(),
+    );
+    let conversation = vec![owner("m1", "커피 주문해 줘")];
+    let zone = TimeZone::UTC;
+    let erased = async {
+        recall.let_go(&[String::from("f1")]);
+        answer.send(()).expect("waits");
+    };
+
+    let (attached, ()) = tokio::join!(
+        recall.attach(None, &conversation, Room::DEFAULT, &zone, Late::Attached,),
+        erased
+    );
+
+    assert_eq!(attached, Vec::new());
 }

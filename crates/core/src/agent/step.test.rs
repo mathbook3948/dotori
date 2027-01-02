@@ -4436,3 +4436,73 @@ fn words_a_look_held_back_when_the_owner_spoke_are_not_shown_as_an_answer() {
     };
     assert!(!shown_though_unsent(&address, why));
 }
+
+#[test]
+fn erasing_what_a_message_got_drops_the_summaries_after_it_and_keeps_the_message() {
+    let mut h = Harness::new();
+    h.long_talk(3);
+    let (summary, _) = h.the_summary();
+    h.summary_done(summary, "earlier things");
+    h.owner_says("hello");
+    h.model_answers(Vec::new());
+    let heard = |h: &Harness, text: &str| match heard_at(h, text, None) {
+        Entry::Heard { message, .. } => MessageRef::of(&message),
+        other => panic!("a heard message, not {other:?}"),
+    };
+    let (before, after) = (heard(&h, &long_text(2)), heard(&h, "hello"));
+    let entries = h.state.topic(&None).expect("default").conversation.len();
+
+    h.feed(Event::AttachmentErased {
+        messages: vec![after],
+    });
+    assert_eq!(h.summarized(), vec![("m3", "earlier things")]);
+
+    h.feed(Event::AttachmentErased {
+        messages: vec![before],
+    });
+    assert!(h.summarized().is_empty());
+    assert_eq!(
+        h.state.topic(&None).expect("default").conversation.len(),
+        entries - 1
+    );
+}
+
+#[test]
+fn erasing_what_a_message_got_during_a_summary_drops_its_result() {
+    let mut h = Harness::new();
+    h.long_talk(3);
+    let (summary, _) = h.the_summary();
+    let Entry::Heard { message, .. } = heard_at(&h, &long_text(0), None) else {
+        panic!("a heard message");
+    };
+
+    h.feed(Event::AttachmentErased {
+        messages: vec![MessageRef::of(&message)],
+    });
+    h.summary_done(summary, "earlier things");
+
+    assert!(h.summarized().is_empty());
+}
+
+#[test]
+fn a_look_leaves_nothing_behind_when_a_summary_before_it_is_dropped_meanwhile() {
+    let mut h = Harness::new();
+    h.long_talk(3);
+    let (summary, _) = h.the_summary();
+    h.summary_done(summary, "earlier things");
+    let Entry::Heard { message, .. } = heard_at(&h, &long_text(0), None) else {
+        panic!("a heard message");
+    };
+    let entries = h.main().conversation.len();
+    h.looks();
+
+    h.feed(Event::AttachmentErased {
+        messages: vec![MessageRef::of(&message)],
+    });
+    assert_eq!(h.main().lasting(), entries - 1);
+    h.model_ends_beside("Nothing to bring up.");
+
+    assert_eq!(h.told_looked(), Some(true));
+    assert_eq!(h.main().conversation.len(), entries - 1);
+    assert!(h.shown().is_empty());
+}

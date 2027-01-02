@@ -1,9 +1,11 @@
 import { useIsFocused, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useSheet } from "../chat/desk";
 import { keptTogether } from "../chat/keep";
 import { ICON_SMALL } from "../chat/look";
+import { SIDES } from "../room";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import type { Glyph } from "./glyphs";
@@ -31,7 +33,10 @@ export function Pane({
   const front = useIsFocused();
   const toChat = useToChat();
   return (
-    <View style={front ? styles.paneRoom : styles.paneUnder}>
+    <SafeAreaView
+      edges={SIDES}
+      style={front ? styles.paneRoom : styles.paneUnder}
+    >
       <Away
         testID="page-outside"
         label={words.close}
@@ -40,7 +45,7 @@ export function Pane({
       <View testID={testID} style={styles.pane}>
         {children}
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 

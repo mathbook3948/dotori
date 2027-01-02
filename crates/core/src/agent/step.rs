@@ -19,6 +19,7 @@ use crate::agent::ids::ToolRunId;
 use crate::agent::state::AfterReply;
 use crate::agent::state::AgentState;
 use crate::agent::state::Arrival;
+use crate::agent::state::CheckIn;
 use crate::agent::state::MessageKey;
 use crate::agent::state::Phase;
 use crate::agent::state::Reply;
@@ -35,6 +36,7 @@ use crate::carried::plan;
 use crate::channel::Traffic;
 use crate::conversation::Action;
 use crate::conversation::Entry;
+use crate::conversation::MessageRef;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
 use crate::llm::Branch;
@@ -160,6 +162,7 @@ fn take(state: &mut AgentState, event: Event) -> Vec<Effect> {
             )]
         }
         Event::Forgotten { entries } => on_forgotten(state, &entries),
+        Event::AttachmentErased { messages } => on_attachment_erased(state, &messages),
         Event::Shutdown { handing_off } => {
             state.handing_off |= handing_off;
             on_shutdown(state)
@@ -230,38 +233,62 @@ fn on_forgotten(state: &mut AgentState, entries: &[Entry]) -> Vec<Effect> {
     let topics: Vec<Option<String>> = state.topics.keys().cloned().collect();
     for topic in topics {
         let mut first: Option<usize> = None;
-        {
-            let ts = state.topic_mut(&topic);
-            for forgotten in entries {
-                let Some(index) = ts
-                    .conversation
-                    .iter()
-                    .position(|entry| entry.is_same(forgotten))
-                else {
-                    continue;
-                };
-                remove(ts, index);
-                first = Some(first.map_or(index, |first| first.min(index)));
-            }
-            let Some(first) = first else {
+        let ts = state.topic_mut(&topic);
+        for forgotten in entries {
+            let Some(index) = ts
+                .conversation
+                .iter()
+                .position(|entry| entry.is_same(forgotten))
+            else {
                 continue;
             };
-            ts.summarizing = Summarizing::Idle;
-            for index in (first..ts.conversation.len()).rev() {
-                if matches!(ts.conversation[index], Entry::Summarized { .. }) {
-                    remove(ts, index);
-                }
-            }
+            remove(ts, index);
+            first = Some(first.map_or(index, |first| first.min(index)));
         }
+        let Some(first) = first else {
+            continue;
+        };
+        drop_summaries(ts, first);
         effects.extend(call_over(state, &topic));
     }
     effects
+}
+
+fn on_attachment_erased(state: &mut AgentState, messages: &[MessageRef]) -> Vec<Effect> {
+    let topics: Vec<Option<String>> = state.topics.keys().cloned().collect();
+    let mut effects = Vec::new();
+    for topic in topics {
+        let ts = state.topic_mut(&topic);
+        let Some(first) = ts.conversation.iter().position(|entry| {
+            matches!(entry, Entry::Heard { message, .. }
+                if messages.contains(&MessageRef::of(message)))
+        }) else {
+            continue;
+        };
+        drop_summaries(ts, first);
+        effects.extend(call_over(state, &topic));
+    }
+    effects
+}
+
+fn drop_summaries(ts: &mut TopicState, from: usize) {
+    ts.summarizing = Summarizing::Idle;
+    for index in (from..ts.conversation.len()).rev() {
+        if matches!(ts.conversation[index], Entry::Summarized { .. }) {
+            remove(ts, index);
+        }
+    }
 }
 
 fn remove(ts: &mut TopicState, index: usize) {
     ts.conversation.remove(index);
     if ts.flushed > index {
         ts.flushed -= 1;
+    }
+    if let Some(CheckIn::Looking { start, .. } | CheckIn::Acting { start }) = &mut ts.check_in
+        && *start > index
+    {
+        *start -= 1;
     }
     for entry in &mut ts.conversation[index..] {
         if let Entry::Acted { answered, .. } = entry

@@ -97,11 +97,7 @@ export function BrowserScreen() {
   const login = shown.login;
 
   return (
-    <SafeAreaView
-      testID="browser-screen"
-      edges={["top", "bottom"]}
-      style={styles.browserScreen}
-    >
+    <SafeAreaView testID="browser-screen" style={styles.browserScreen}>
       <KeyboardAvoidingView behavior="padding" style={styles.browserScreen}>
         <BrowserHead
           howTo={howTo}

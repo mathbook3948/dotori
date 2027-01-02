@@ -47,6 +47,7 @@ mod dictation;
 mod document;
 mod door;
 mod episode;
+mod erased;
 mod extraction;
 mod fact_style;
 mod file_relay;
