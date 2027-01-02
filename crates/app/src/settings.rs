@@ -22,6 +22,7 @@ pub(crate) use store::kept_at;
 pub(crate) use store::leave_only_own;
 #[cfg(feature = "window")]
 pub(crate) use store::leave_only_shared;
+pub(crate) use store::let_go;
 
 /// The time a part gets when it is given its first value without the owner choosing it against
 /// another PC's, such as the system's language or the value the part has by default. Any later

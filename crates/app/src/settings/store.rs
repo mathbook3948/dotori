@@ -53,6 +53,7 @@ pub(crate) fn kept_at(path: &Path, parts: Value) {
         .expect("settings")
         .save(path)
         .expect("saved");
+    let_go(path);
 }
 
 /// A number that changes whenever the settings at `path` change, 0 before any were kept, or
@@ -99,6 +100,12 @@ fn file_id(path: &Path) -> Option<FileId> {
 type Held = Arc<Mutex<Option<Opened>>>;
 
 static HELD: Mutex<BTreeMap<(PathBuf, Use), Held>> = Mutex::new(BTreeMap::new());
+
+/// Closes the settings file at `path` as this process holds it open, so the file can be moved:
+/// Windows moves no file that is open.
+pub(crate) fn let_go(path: &Path) {
+    locked(&HELD).retain(|(held, _), _| held != path);
+}
 
 fn with<T>(
     path: &Path,

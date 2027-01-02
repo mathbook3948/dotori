@@ -35,6 +35,7 @@ use crate::pc_store::Behind;
 use crate::pc_store::PcStore;
 use crate::replication::Replication;
 use crate::settings::leave_only_own;
+use crate::settings::let_go;
 use crate::settings_copies::SettingsCopies;
 
 const KEPT_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
@@ -119,6 +120,7 @@ fn start_over(home: &Home, store: &PcStore, generation: &Generation) -> Result<(
     let _windows = Opener::Windows
         .take_within(home, WINDOWS_WAIT)?
         .ok_or("a window is still open")?;
+    let_go(&home.settings());
     let aside = aside(home, generation);
     let fail = |path: &Path, error: io::Error| format!("{}: {error}", path.display());
     for old in listed(&home.put_aside()).map_err(|error| fail(&home.put_aside(), error))? {
