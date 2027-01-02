@@ -112,6 +112,7 @@ pub(crate) fn tools_of(name: &str) -> (PcTools, PathBuf) {
         .canonicalize()
         .expect("real");
     let basic = BasicTools {
+        edits: Default::default(),
         documents: no_parser(),
         folder: folder.clone(),
         limit: Duration::from_secs(20),

@@ -2,17 +2,20 @@
 //! reading documents, and running a shell command. Coding agents bring their own, and read
 //! documents with the shared tool.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::lock::locked;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
@@ -63,6 +66,8 @@ const READ_BYTES: u64 = 10 * 1024 * 1024;
 const SHOWN: usize = 256 * 1024;
 const OUTPUT: usize = 30 * 1024;
 const LINE: usize = 4000;
+const MOST_EARLIER: usize = 64;
+const MOST_EDITED: usize = 256;
 
 static STAGED: AtomicU64 = AtomicU64::new(0);
 
@@ -88,6 +93,36 @@ pub struct BasicTools {
     pub documents: Documents,
     /// Where a command gets what the owner gave for commands.
     pub vault: Option<Arc<dyn Lends>>,
+    /// What these tools made of the files they changed.
+    pub edits: Edits,
+}
+
+/// The versions edit_file took each file through, so that edits made side by side against the
+/// version a file had before the first of them all count.
+#[derive(Clone, Debug, Default)]
+pub struct Edits(Arc<Mutex<HashMap<PathBuf, Edited>>>);
+
+#[derive(Debug, Default)]
+struct Edited {
+    earlier: Vec<String>,
+    now: String,
+}
+
+impl Edited {
+    fn leads_from(&self, version: &str, now: &str) -> bool {
+        self.now == now && self.earlier.iter().any(|earlier| earlier == version)
+    }
+
+    fn went(&mut self, before: String, after: String) {
+        if self.now != before {
+            self.earlier.clear();
+        }
+        self.earlier.push(before);
+        if self.earlier.len() > MOST_EARLIER {
+            self.earlier.remove(0);
+        }
+        self.now = after;
+    }
 }
 
 /// What the owner gave under a name for commands to use.
@@ -480,6 +515,7 @@ impl BasicTools {
 
     fn write(&self, input: WriteInput) -> Result<String, Told> {
         let (path, real) = self.file(&input.path)?;
+        let mut edits = locked(&self.edits.0);
         let there = match std::fs::metadata(&real) {
             Ok(_) => true,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
@@ -506,6 +542,7 @@ impl BasicTools {
             (false, None) => {}
         }
         self.replace(&path, &real, input.content.as_bytes())?;
+        edits.remove(&real);
         Ok(format!(
             "Wrote {} bytes to {}. Its version is now {}.",
             input.content.len(),
@@ -526,8 +563,15 @@ impl BasicTools {
                 path.display()
             )));
         };
+        let mut edits = locked(&self.edits.0);
         let bytes = Self::contents(&path, self.reach.open(&path)?)?;
-        Self::unchanged(&path, &bytes, version)?;
+        let before = version_of(&bytes);
+        if !edits
+            .get(&real)
+            .is_some_and(|edited| edited.leads_from(version.trim(), &before))
+        {
+            Self::unchanged(&path, &bytes, version)?;
+        }
         let text = String::from_utf8(bytes).map_err(|_| {
             Told::happened(format!(
                 "{} is not UTF-8 text, so it is not edited",
@@ -560,11 +604,15 @@ impl BasicTools {
             text.replacen(&old, &new, 1)
         };
         self.replace(&path, &real, changed.as_bytes())?;
+        let after = version_of(changed.as_bytes());
+        if edits.len() >= MOST_EDITED && !edits.contains_key(&real) {
+            edits.clear();
+        }
+        edits.entry(real).or_default().went(before, after.clone());
         Ok(format!(
-            "Replaced {} place(s) in {}. Its version is now {}.",
+            "Replaced {} place(s) in {}. Its version is now {after}.",
             if input.all { found } else { 1 },
             path.display(),
-            version_of(changed.as_bytes())
         ))
     }
 
