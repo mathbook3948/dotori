@@ -6,6 +6,7 @@
 
 - [에이전트 실행](architecture/agents.md): 세션을 무엇으로 실행하는지 정한다.
 - [첨부 파일](architecture/attachments.md): 주인과 비서가 채팅창과 채널에서 주고받는 파일을 어디에 두고 모델에 어떻게 넘기는지 정한다.
+- [백업](architecture/backup.md): 주인의 데이터를 파일 하나로 내보낼 때 무엇을 담고 어떻게 지키는지 정한다.
 - [브라우저](architecture/browser.md): 에이전트가 쓰는 브라우저를 어떻게 띄우고, 모델과 사용자가 어떻게 움직이는지 정한다.
 - [메신저 채널](architecture/channels.md): Slack, Telegram, Discord를 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [데스크톱 읽기와 조작](architecture/desktop.md): 메인 세션이 PC에 열린 창을 어떻게 나열하고 읽고 찍고 다루는지 정한다.

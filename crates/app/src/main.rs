@@ -26,6 +26,8 @@ mod answers;
 mod asked;
 #[cfg(feature = "window")]
 mod autostart;
+#[cfg(feature = "window")]
+mod backup;
 mod browser_route;
 mod browsers;
 mod channel_slots;

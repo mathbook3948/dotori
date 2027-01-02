@@ -19,6 +19,8 @@ pub(crate) use forms::TelegramForm;
 pub(crate) use store::changes;
 #[cfg(test)]
 pub(crate) use store::kept_at;
+#[cfg(feature = "window")]
+pub(crate) use store::leave_only_shared;
 
 /// The time a part gets when it is given its first value without the owner choosing it against
 /// another PC's, such as the system's language or the value the part has by default. Any later

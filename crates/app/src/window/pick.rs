@@ -1,4 +1,5 @@
-//! The system's file picker, the one way a window asks the owner for files on their computer.
+//! The system's file picker, the one way a window asks the owner for files on their computer, or
+//! for a place to put one.
 //! It opens in the folder the field already names, so the owner starts next to what they
 //! chose before instead of wherever the system opened last.
 //!
@@ -33,12 +34,7 @@ pub(crate) fn files(
     ask: Ask<'_>,
     window: Option<&Window>,
 ) -> impl Future<Output = Vec<PathBuf>> + use<> {
-    let mut dialog = rfd::AsyncFileDialog::new();
-    if let Some(window) = window
-        && GPUI_GIVES_WINDOW_HANDLES
-    {
-        dialog = dialog.set_parent(&Parent(window));
-    }
+    let mut dialog = over(window);
     if let Some(title) = ask.title {
         dialog = dialog.set_title(title);
     }
@@ -59,6 +55,32 @@ pub(crate) fn files(
             .iter()
             .map(|file| file.path().to_path_buf())
             .collect()
+    }
+}
+
+/// Shows the system's dialog for saving a zip file, over `window` when one asked, with `name`
+/// filled in. Gives where the owner wants the file, or nothing when they closed it. The system
+/// has asked already when a file is there.
+pub(crate) fn save(
+    title: &str,
+    name: &str,
+    window: Option<&Window>,
+) -> impl Future<Output = Option<PathBuf>> + use<> {
+    let dialog = over(window)
+        .set_title(title)
+        .set_file_name(name)
+        .add_filter("zip", &["zip"]);
+    async move {
+        let placed = dialog.save_file().await?;
+        Some(placed.path().to_path_buf())
+    }
+}
+
+fn over(window: Option<&Window>) -> rfd::AsyncFileDialog {
+    let dialog = rfd::AsyncFileDialog::new();
+    match window {
+        Some(window) if GPUI_GIVES_WINDOW_HANDLES => dialog.set_parent(&Parent(window)),
+        _ => dialog,
     }
 }
 

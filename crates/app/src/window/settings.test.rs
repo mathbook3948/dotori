@@ -21,6 +21,7 @@ use tokio::sync::mpsc;
 use super::about::Fetch;
 use super::about::Newer;
 use super::about::filled;
+use super::backup::Stage;
 use super::connectors::ConnectorBad;
 use super::connectors::presets_left;
 use super::general::COMMANDS_SWITCH;
@@ -6504,6 +6505,54 @@ fn the_login_switch_shows_a_choice_made_while_the_window_was_open(cx: &mut TestA
     click(cx, "section-general");
 
     assert!(!view.read_with(cx, |view, _| view.starts_at_login));
+}
+
+#[gpui::test]
+fn a_backup_password_is_typed_twice_before_the_backup_is_made(cx: &mut TestAppContext) {
+    let home = onboarding_home("backup-password", json!({}));
+    let (view, cx) = opened(&home, cx);
+    click(cx, "section-general");
+
+    click(cx, "backup-export");
+    assert!(cx.debug_bounds("backup-modal").is_some());
+    cx.simulate_input("paper lantern");
+    click(cx, "backup-submit");
+    assert!(cx.debug_bounds("backup-modal").is_some());
+    cx.simulate_input("paper lamp");
+    click(cx, "backup-submit");
+    assert!(cx.debug_bounds("backup-modal").is_some());
+
+    click(cx, "backup-cancel");
+    assert!(cx.debug_bounds("backup-modal").is_none());
+    click(cx, "backup-export");
+    let typed = view.read_with(cx, |view, cx| {
+        view.backup.password.read(cx).text().to_owned()
+    });
+    assert_eq!(typed, "");
+}
+
+#[gpui::test]
+fn the_backup_row_says_where_the_backup_is_and_a_failure_shows(cx: &mut TestAppContext) {
+    let home = onboarding_home("backup-made", json!({}));
+    let (view, cx) = opened(&home, cx);
+    click(cx, "section-general");
+
+    let to = home.root.join("kept.zip");
+    view.update(cx, |view, cx| view.make_backup(None, to.clone(), cx));
+    cx.run_until_parked();
+    assert!(to.exists());
+    view.read_with(cx, |view, _| {
+        assert!(matches!(&view.backup.stage, Stage::Made(path) if *path == to));
+        assert!(view.note.is_none());
+    });
+
+    let nowhere = home.root.join("no-such-folder").join("kept.zip");
+    view.update(cx, |view, cx| view.make_backup(None, nowhere, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(matches!(view.backup.stage, Stage::Idle));
+        assert!(view.note.is_some());
+    });
 }
 
 #[gpui::test]
