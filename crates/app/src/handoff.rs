@@ -398,7 +398,7 @@ impl Handoff {
                 .iter()
                 .find(|(known, _)| *known == spec)
                 .map_or(1, |(_, looks)| looks.saturating_add(1));
-            if looks == AWAY_LOOKS
+            if looks >= AWAY_LOOKS
                 && let (Some(returns), Some(pc)) = (self.current(), pc)
             {
                 returns.away(spec.clone(), pc).await;
