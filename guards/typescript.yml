@@ -76,7 +76,9 @@ severity: error
 message: Comments are not allowed. Make the code say it through names, types, or structure.
 note: |
   This also rules out `@ts-ignore` and `@ts-expect-error`. A comment about an external
-  constraint needs `// ast-grep-ignore` on the line above it.
+  constraint needs `// ast-grep-ignore` on the line above it. A checked false alarm of
+  react-doctor is silenced with `// react-doctor-disable-next-line react-doctor/<rule>`,
+  one rule and nothing else.
 files:
   - mobile/**/*.ts
   - mobile/**/*.tsx
@@ -84,7 +86,9 @@ files:
 rule:
   kind: comment
   not:
-    regex: ast-grep-ignore
+    any:
+      - regex: ast-grep-ignore
+      - regex: ^// react-doctor-disable-next-line react-doctor/[a-z0-9-]+$
 ---
 id: paths-from-file-urls
 language: tsx
