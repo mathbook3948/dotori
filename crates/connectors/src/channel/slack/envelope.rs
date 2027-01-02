@@ -208,6 +208,30 @@ fn arrived(event: Event, bot: &str, owner: &str) -> Option<Arrived> {
     })
 }
 
+/// The owner's message in `message`, as a conversation's history holds it, if its event would
+/// have been heard when it was sent to `channel`.
+pub(crate) fn kept(message: Value, channel: &str, bot: &str, owner: &str) -> Option<Arrived> {
+    let mut event: Event = serde_json::from_value(message).ok()?;
+    let called = event.text.as_deref().is_some_and(|text| {
+        text.contains(&format!("<@{bot}>")) || text.contains(&format!("<@{bot}|"))
+    });
+    if is_direct(channel) {
+        event.channel_type = Some(String::from("im"));
+    } else if called {
+        event.kind = String::from("app_mention");
+    }
+    event.channel = Some(channel.to_owned());
+    event.thread_ts = event
+        .thread_ts
+        .filter(|thread| Some(thread) != event.ts.as_ref());
+    arrived(event, bot, owner)
+}
+
+/// Whether the Slack conversation `channel` is someone's direct messages, as its id says.
+pub(crate) fn is_direct(channel: &str) -> bool {
+    channel.starts_with('D')
+}
+
 const FILES_HOST: &str = "files.slack.com";
 const OUTSIDE: &str = "it is kept outside Slack, so dotori does not fetch it with Slack's sign-in";
 

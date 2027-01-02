@@ -2122,6 +2122,39 @@ fn app_window_shows_traffic_of_other_channels() {
 }
 
 #[test]
+fn an_answer_a_room_never_got_shows_on_the_app_and_one_that_moved_does_not() {
+    for (detail, shown) in [("offline", vec!["sure"]), (MOVED, vec![])] {
+        let mut h = Harness::new();
+        h.owner_says_on_slack("general", "lunch at noon?");
+        let general = h.thread_of("lunch at noon?");
+        h.model_answers(vec![say(general, "sure")]);
+
+        h.feed(Event::DeliveryDone {
+            topic: None,
+            thread: general,
+            place: Place::new("general"),
+            text: String::from("sure"),
+            files: Vec::new(),
+            before_card: false,
+            result: Err(ChannelError {
+                detail: String::from(detail),
+            }),
+        });
+
+        let texts: Vec<String> = h
+            .shown()
+            .into_iter()
+            .map(|line| line.text.clone())
+            .collect();
+        assert_eq!(texts, shown, "{detail}");
+        assert_eq!(
+            not_delivered(&h.state.topic(&None).expect("default").conversation),
+            ["sure"]
+        );
+    }
+}
+
+#[test]
 fn reply_to_an_unknown_thread_is_refused() {
     let mut h = Harness::new();
     h.owner_says("hello");
@@ -3804,7 +3837,7 @@ fn asked_and_answered() -> (Harness, ThreadRef, ThreadRef) {
 fn retold(h: &Harness) -> usize {
     why_not_delivered(&h.state.topic(&None).expect("default").conversation)
         .iter()
-        .filter(|why| **why == retold::RETOLD)
+        .filter(|why| **why == RETOLD)
         .count()
 }
 

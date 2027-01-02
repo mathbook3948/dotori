@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { tokens } from "../src/theme.gen";
 import { FACES, FONTS } from "./faces";
-import { GROUND } from "./ground";
+import { grounded } from "./ground";
 
 const TARGET = "wasm32-unknown-unknown";
 const STAMP = "made-from.txt";
@@ -54,7 +54,6 @@ const LOOKS = [
   '<meta name="mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-title" content="dotori">',
-  GROUND,
 ].join("");
 
 const APP = /<script src="([^"]+)" defer><\/script>/;
@@ -64,12 +63,10 @@ export function pageOf(html: string): string {
   if (app === undefined) {
     throw new Error("the web export names no script to start");
   }
-  return html
-    .replace(APP, "")
-    .replace(
-      "</head>",
-      `${LOOKS}<meta name="dotori-app" content="${app}"><link rel="stylesheet" href="/fonts.css"><script type="module" src="/start.js"></script></head>`,
-    );
+  return grounded(
+    html.replace(APP, ""),
+    `${LOOKS}<meta name="dotori-app" content="${app}"><link rel="stylesheet" href="/fonts.css"><script type="module" src="/start.js"></script>`,
+  );
 }
 
 async function target(): Promise<string> {

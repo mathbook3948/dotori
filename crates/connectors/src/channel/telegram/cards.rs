@@ -19,7 +19,6 @@ use crate::channel::link::Link;
 
 use super::OWNER_DIRECT;
 use super::PIECE;
-use super::TIMEOUT;
 use super::TelegramChannel;
 use super::failed;
 use super::messages::keyboard;
@@ -44,10 +43,7 @@ impl Cards for TelegramChannel {
                 body["reply_parameters"] =
                     json!({ "message_id": message, "allow_sending_without_reply": true });
             }
-            let sent = self
-                .call("sendMessage", body, TIMEOUT)
-                .await
-                .map_err(failed)?;
+            let sent = self.send("sendMessage", body).await.map_err(failed)?;
             let message = sent
                 .get("message_id")
                 .and_then(Value::as_i64)
@@ -82,7 +78,7 @@ impl Cards for TelegramChannel {
                 "text": text,
                 "link_preview_options": { "is_disabled": true },
             });
-            self.call("editMessageText", body, TIMEOUT)
+            self.send("editMessageText", body)
                 .await
                 .map(drop)
                 .map_err(failed)

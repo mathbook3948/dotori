@@ -3,6 +3,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::earlier::Nothing;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::KeptInMemory;
@@ -191,6 +192,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
         )),
         build_sub_sessions: Box::new(|_| Arc::new(Idle)),
         slots: Arc::new(ChannelSlots::new().expect("slots")),
+        before: Arc::new(Nothing),
         relayed_at,
         reload: Some(Arc::new(move |_| {
             reloads.fetch_add(1, Ordering::SeqCst);

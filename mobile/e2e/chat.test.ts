@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { build, PHONE, start, type Web } from "../tools/web";
+import { build, DESKTOP, PHONE, start, type Web } from "../tools/web";
 import {
   SAMPLE_ASK,
   SAMPLE_BROWSER_DONE,
@@ -82,6 +82,8 @@ import {
   swipe,
   settledBox,
 } from "../tools/touch";
+
+const HOME_BAR = 34;
 
 let web: Web | null = null;
 
@@ -2600,3 +2602,62 @@ test("a channel's own instructions are written from its menu, and typed text sta
   await page.getByTestId("topic-remove-yes").click();
   await page.getByTestId("topic-row-trip").waitFor({ state: "detached" });
 }, 20_000);
+
+const UNBROKEN = [
+  "https://example.com/garden/tomatoes/watering/schedule/2031/the-long-way-to-keep-plants-alive?from=notes&view=full",
+  "abcdefghijklmnopqrstuvwxyz".repeat(4),
+  "가나다라마바사아자차카타파하".repeat(5),
+];
+
+for (const size of [PHONE, DESKTOP]) {
+  test(`words too long for a bubble go on in its next line, in a window ${String(size.width)} wide`, async () => {
+    if (web === null) {
+      throw new Error("the web build did not start");
+    }
+    const said = UNBROKEN.map((words) => `say=${encodeURIComponent(words)}`);
+    const page = await web.open(`/?${said.join("&")}`, {
+      scheme: "light",
+      scale: 1,
+      size,
+    });
+    const bubbles = page.getByTestId("said");
+    await expect
+      .poll(async () => await bubbles.count())
+      .toBeGreaterThanOrEqual(UNBROKEN.length * 2);
+    const room = await page
+      .getByTestId("lines")
+      .evaluate((list) => list.scrollWidth - list.clientWidth);
+    expect(room).toBe(0);
+  });
+}
+
+test("a field pressed by a finger has letters large enough that a phone does not zoom in", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const letters = async (size: typeof PHONE) => {
+    const page = await web?.open("/", { scheme: "light", scale: 1, size });
+    return await page
+      ?.getByTestId("composer")
+      .evaluate((field) => Number.parseFloat(getComputedStyle(field).fontSize));
+  };
+  expect(await letters(PHONE)).toBe(16);
+  expect(await letters(DESKTOP)).toBe(14);
+});
+
+test("the composer keeps clear of the bar at the bottom of a phone", async () => {
+  const page = await opened("light");
+  const composer = page.getByTestId("composer-area");
+  const before = await composer.boundingBox();
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setSafeAreaInsetsOverride", {
+    insets: { bottom: HOME_BAR },
+  });
+  await page.waitForFunction(
+    ([top, bar]) => {
+      const drawn = document.querySelector("[data-testid=composer-area]");
+      return drawn?.getBoundingClientRect().top === top - bar;
+    },
+    [before?.y ?? 0, HOME_BAR] as const,
+  );
+});
