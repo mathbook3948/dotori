@@ -2286,8 +2286,10 @@ async function unanchored(page: Page): Promise<void> {
 async function thrownUp(page: Page) {
   const list = page.getByTestId("lines");
   while (
-    (await list.count()) !== 1 ||
-    (await list.evaluate((node) => node.scrollTop)) === 0
+    !(await list.evaluateAll(
+      ([shown, arriving]) =>
+        arriving === undefined && (shown?.scrollTop ?? 0) !== 0,
+    ))
   ) {
     await Bun.sleep(20);
   }
