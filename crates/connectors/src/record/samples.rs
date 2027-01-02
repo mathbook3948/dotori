@@ -367,6 +367,17 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             },
             facts: Vec::new(),
         },
+        Entry::SubSessionAway {
+            spec: SubSessionSpec {
+                id: String::from("0192f0c8-0000-7000-8000-0000000000aa"),
+                title: String::from("Build"),
+                brief: String::from("Build it."),
+                provider: Some(String::from("0192f0c8-0000-7000-8000-000000000001")),
+                pc: Some(String::from("work-pc-key")),
+                ..SubSessionSpec::default()
+            },
+            pc: String::from("work"),
+        },
     ]
 }
 

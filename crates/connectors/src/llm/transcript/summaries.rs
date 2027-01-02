@@ -9,6 +9,7 @@ use super::markup::clip;
 use super::markup::clip_to;
 use super::markup::element;
 use super::markup::tagged;
+use super::notes::away;
 use super::notes::note;
 use super::notes::resets;
 use super::notes::sub_session_result;
@@ -86,6 +87,7 @@ fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec
             }
             vec![tagged("sub_session", &attributes, &clip(text))]
         }
+        Entry::SubSessionAway { spec, pc } => vec![away(spec, pc)],
         Entry::Refused(Action::UseTool(call)) => {
             vec![tagged(
                 "not_run",

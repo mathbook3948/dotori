@@ -104,6 +104,12 @@ pub(crate) enum Event {
         record: bool,
         ack: u64,
     },
+    /// The PC that runs the job `spec`, which the owner calls `pc`, has been out of reach for a
+    /// while.
+    SubSessionAway {
+        spec: SubSessionSpec,
+        pc: String,
+    },
     /// What came of a call after its first result: of one that was cut off here while the PC that
     /// ran it still did, or of what a call left running. `record` is false when another PC
     /// recorded it already, and `ack` is who waits to hear whether it was taken.

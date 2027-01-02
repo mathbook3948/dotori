@@ -126,7 +126,9 @@ fn reopen(requests: &mut [Request<'_>], thread: ThreadRef, open: bool) {
 
 fn goes_on(after: &[&Entry]) -> bool {
     after.iter().find_map(|entry| match entry {
-        Entry::Heard { .. } | Entry::SubSessionReturned { .. } => Some(false),
+        Entry::Heard { .. } | Entry::SubSessionReturned { .. } | Entry::SubSessionAway { .. } => {
+            Some(false)
+        }
         Entry::Acted { .. } | Entry::Unsent { .. } | Entry::ModelFailed { .. } => Some(true),
         _ => None,
     }) == Some(true)

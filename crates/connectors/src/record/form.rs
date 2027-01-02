@@ -91,6 +91,10 @@ enum EntryForm {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ran: Option<JobRan>,
     },
+    SubSessionAway {
+        spec: SpecForm,
+        pc: String,
+    },
     Refused {
         action: ActionForm,
     },
@@ -437,6 +441,10 @@ fn entry_form(entry: &Entry) -> EntryForm {
             files: ResultFilesForm::of(files),
             ran: ran.as_ref().map(JobRan::of),
         },
+        Entry::SubSessionAway { spec, pc } => EntryForm::SubSessionAway {
+            spec: spec_form(spec),
+            pc: pc.clone(),
+        },
         Entry::Refused(action) => EntryForm::Refused {
             action: action_form(action),
         },
@@ -745,6 +753,10 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             session,
             files: files.into_files(),
             ran: ran.map(JobRan::into_ran),
+        },
+        EntryForm::SubSessionAway { spec, pc } => Entry::SubSessionAway {
+            spec: spec_of(spec),
+            pc,
         },
         EntryForm::Refused { action: form } => Entry::Refused(action(form)?),
         EntryForm::DeliveryFailed {

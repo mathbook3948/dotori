@@ -88,6 +88,7 @@ pub(crate) fn turn_start(conversation: &[Entry]) -> usize {
                                     entry,
                                     Entry::Heard { .. }
                                         | Entry::SubSessionReturned { .. }
+                                        | Entry::SubSessionAway { .. }
                                         | Entry::ToolReturned { .. }
                                 )
                             });

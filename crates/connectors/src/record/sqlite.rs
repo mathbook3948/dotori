@@ -635,6 +635,10 @@ impl Columns {
                 text: Some(format!("{}\n{}", spec.title, outcome.text())),
                 ..Self::default()
             },
+            Entry::SubSessionAway { .. } => Self {
+                kind: Cow::Borrowed("sub_session_away"),
+                ..Self::default()
+            },
             Entry::Refused(_) => Self {
                 kind: Cow::Borrowed("refused"),
                 ..Self::default()

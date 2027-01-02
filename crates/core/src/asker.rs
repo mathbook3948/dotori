@@ -40,7 +40,7 @@ fn narrowest(seen: &[Entry], known: &mut HashMap<usize, Option<usize>>) -> Optio
     let mut asked = Vec::new();
     for (at, entry) in seen.iter().enumerate().skip(since) {
         match entry {
-            Entry::SubSessionReturned { .. } => {
+            Entry::SubSessionReturned { .. } | Entry::SubSessionAway { .. } => {
                 asked.push(settled(read_before_handing_out(seen, at)?, known)?);
             }
             Entry::ToolReturned { call, .. } if came_late(&seen[..at], call) => {
@@ -71,7 +71,9 @@ fn is_heard(entry: &Entry) -> bool {
 }
 
 fn read_before_handing_out(seen: &[Entry], returned: usize) -> Option<&[Entry]> {
-    let Entry::SubSessionReturned { spec, .. } = &seen[returned] else {
+    let (Entry::SubSessionReturned { spec, .. } | Entry::SubSessionAway { spec, .. }) =
+        &seen[returned]
+    else {
         return None;
     };
     seen[..returned]

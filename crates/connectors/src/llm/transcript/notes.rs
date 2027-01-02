@@ -7,6 +7,7 @@ use dotori_core::message::OwnerSaid;
 use dotori_core::message::Quote;
 use dotori_core::message::Speaker;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::Told;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -23,6 +24,14 @@ use super::next_note;
 
 const LED_TO_IT: &str = "owner_said";
 const BEFORE_THAT: &str = "owner_said_before";
+
+const AWAY: &str = "\
+The PC that runs this job has been disconnected for several minutes. The job has not ended: it \
+waits until that PC is back.";
+const AWAY_NEXT: &str = "\
+If the owner does not know yet, tell them in one or two short sentences that the job waits on \
+that PC, and offer to stop it and hand it to another PC that can do it. Do neither before they \
+answer. If they already know, call `end_turn` without a word.";
 
 /// `pc` is what the owner calls this PC, while they have more than one.
 pub(super) fn note(entry: &Entry, zone: &TimeZone, pc: Option<&str>) -> String {
@@ -92,6 +101,13 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone, pc: Option<&str>) -> String {
                 &result(text, &spec.id, files, pc),
             )
         }
+        Entry::SubSessionAway { spec, pc } => {
+            format!(
+                "{}\n{}",
+                away(spec, pc),
+                next_note("sub_session_away", None, AWAY_NEXT)
+            )
+        }
         Entry::Refused(Action::Say {
             thread, content, ..
         }) => element(
@@ -130,6 +146,15 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone, pc: Option<&str>) -> String {
         | Entry::Card(_)
         | Entry::Recalled { .. } => String::new(),
     }
+}
+
+pub(super) fn away(spec: &SubSessionSpec, pc: &str) -> String {
+    let mut attributes = vec![("title", spec.title.as_str()), ("pc", pc)];
+    let job = spec.card_id();
+    if !job.is_empty() {
+        attributes.push(("job", job));
+    }
+    tagged("sub_session_away", &attributes, AWAY)
 }
 
 fn owner_said(tag: &str, said: &OwnerSaid, zone: &TimeZone) -> String {

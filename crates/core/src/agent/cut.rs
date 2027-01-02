@@ -97,7 +97,7 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
     let since = reply.map_or(0, |(index, _, _)| index + 1);
     for entry in conversation[since..].iter().rev() {
         let owed = match entry {
-            Entry::Heard { .. } | Entry::Unsent { .. } => true,
+            Entry::Heard { .. } | Entry::SubSessionAway { .. } | Entry::Unsent { .. } => true,
             Entry::ModelFailed { .. } => return false,
             Entry::DeliveryFailed { detail, .. } => detail == MOVED,
             Entry::SubSessionReturned { outcome, .. } => !closed_before(outcome),
@@ -127,7 +127,9 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
             .any(|entry| {
                 matches!(
                     entry,
-                    Entry::SubSessionReturned { .. } | Entry::ToolReturned { .. }
+                    Entry::SubSessionReturned { .. }
+                        | Entry::SubSessionAway { .. }
+                        | Entry::ToolReturned { .. }
                 )
             })
     })

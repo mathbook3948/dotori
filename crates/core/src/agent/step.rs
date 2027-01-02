@@ -122,6 +122,7 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             record,
             ack,
         } => on_returned(state, spec, reply, record, ack),
+        Event::SubSessionAway { spec, pc } => on_away(state, spec, pc),
         Event::ReturnedLate {
             topic,
             call,
@@ -410,7 +411,10 @@ fn went_on_enough_since_it_heard(conversation: &[Entry]) -> bool {
         .take_while(|entry| {
             !matches!(
                 entry,
-                Entry::Heard { .. } | Entry::ToolReturned { .. } | Entry::SubSessionReturned { .. }
+                Entry::Heard { .. }
+                    | Entry::ToolReturned { .. }
+                    | Entry::SubSessionReturned { .. }
+                    | Entry::SubSessionAway { .. }
             )
         })
         .filter(|entry| matches!(entry, Entry::Acted { more: true, .. }))
@@ -463,6 +467,7 @@ fn owes_words(topic: &Option<String>, conversation: &[Entry]) -> bool {
             }
             Entry::ToolReturned { .. }
             | Entry::SubSessionReturned { .. }
+            | Entry::SubSessionAway { .. }
             | Entry::Refused(_)
             | Entry::DeliveryFailed { .. }
             | Entry::ModelFailed { .. }
@@ -1101,6 +1106,7 @@ use deliveries::on_delivery_done;
 use left::on_taken_over;
 use retold::held_back;
 use retold::retells;
+use sub_sessions::on_away;
 use sub_sessions::on_returned;
 use sub_sessions::on_sub_session_done;
 

@@ -112,6 +112,8 @@ const WORDS: [&str; 10] = [
 ];
 const FOR_NOW: &str = "for_now";
 const SAY_AGAIN: Duration = Duration::from_secs(2);
+const AWAY_LOOK: Duration = Duration::from_secs(30);
+const AWAY_LOOKS: u32 = 10;
 const RETRY: Duration = Duration::from_secs(1);
 const FORWARD_TRIES: usize = 120;
 const READY_WAIT: Duration = Duration::from_secs(30);
@@ -374,6 +376,35 @@ impl Handoff {
             Some(OpenJob { spec, pc, going })
         });
         Some(jobs.collect())
+    }
+
+    /// Has the main session here tell the owner of each job whose PC stays out of reach. The time
+    /// is counted in looks, so that one this PC slept through does not count.
+    pub(crate) async fn tell_of_away(self: Arc<Self>) {
+        let mut away: Vec<(SubSessionSpec, u32)> = Vec::new();
+        loop {
+            time::sleep(AWAY_LOOK).await;
+            self.look_for_away(&mut away).await;
+        }
+    }
+
+    async fn look_for_away(&self, away: &mut Vec<(SubSessionSpec, u32)>) {
+        let before = std::mem::take(away);
+        for OpenJob { spec, pc, going } in self.open_jobs().await.unwrap_or_default() {
+            if !matches!(going, Going::OutOfReach(_)) {
+                continue;
+            }
+            let looks = before
+                .iter()
+                .find(|(known, _)| *known == spec)
+                .map_or(1, |(_, looks)| looks.saturating_add(1));
+            if looks == AWAY_LOOKS
+                && let (Some(returns), Some(pc)) = (self.current(), pc)
+            {
+                returns.away(spec.clone(), pc).await;
+            }
+            away.push((spec, looks));
+        }
     }
 
     fn going(&self, spec: &SubSessionSpec, elsewhere: Option<bool>) -> Going {

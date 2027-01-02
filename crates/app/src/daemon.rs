@@ -895,6 +895,7 @@ pub(crate) async fn serve(
         files.link(linked.clone());
         handoff.bring_files_with(Arc::clone(&files));
         handoff.link(linked.clone(), Arc::clone(&records));
+        tokio::spawn(Arc::clone(&handoff).tell_of_away());
         delegated.link(linked.clone());
         tokio::spawn(Arc::clone(&delegated).follow_reach(linked.clone()));
         fleet.link(linked.clone());
