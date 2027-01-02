@@ -197,10 +197,11 @@ impl Window {
     }
 
     pub async fn asked_to_run(&mut self, command: &str) -> u64 {
+        let written = serde_json::json!(command).to_string();
         self.until("a request to run the command", |event| match event {
             ToWindow::Ask {
                 id, tool, input, ..
-            } if tool.ends_with("run_shell") && input.contains(command) => Some(*id),
+            } if tool.ends_with("run_shell") && input.contains(&written) => Some(*id),
             _ => None,
         })
         .await
@@ -265,13 +266,11 @@ pub fn steady_daemon(home: &Path) -> Child {
 }
 
 /// Starts a daemon whose calls leave a command running after half a second.
-#[cfg(unix)]
 pub fn impatient_daemon(home: &Path) -> Child {
     daemon_that_waits(home, "500")
 }
 
 /// Starts a daemon whose calls leave a command running after `ms` milliseconds.
-#[cfg(unix)]
 pub fn daemon_that_waits(home: &Path, ms: &str) -> Child {
     let mut daemon = program(home);
     daemon.env("DOTORI_SHELL_PATIENCE_MS", ms);

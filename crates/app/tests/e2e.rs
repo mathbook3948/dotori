@@ -25,9 +25,7 @@ use support::daemon::Running;
 use support::daemon::WAIT;
 use support::daemon::Window;
 use support::daemon::daemon;
-#[cfg(unix)]
 use support::daemon::daemon_that_waits;
-#[cfg(unix)]
 use support::daemon::impatient_daemon;
 #[cfg(unix)]
 use support::daemon::steady_daemon;
@@ -1306,23 +1304,23 @@ async fn a_turn_cut_off_while_a_command_ran_goes_on_after_a_restart_and_runs_it_
     assert_eq!(times(&ran), 1);
 }
 
-/// A command that writes a line to the file `ran`, and then goes on until the file `ends` is
-/// there.
+/// A command that writes a line to the file `ran`, goes on until the file `ends` is there, and
+/// then runs `last`.
 #[cfg(unix)]
-fn goes_on_until(ran: &Path, ends: &Path) -> String {
+fn goes_on_until(ran: &Path, ends: &Path, last: &str) -> String {
     format!(
-        "echo ran >> '{}'; until [ -e '{}' ]; do sleep 0.1; done",
+        "echo ran >> '{}'; until [ -e '{}' ]; do sleep 0.1; done; {last}",
         ran.display(),
         ends.display()
     )
 }
 
-/// A command that writes a line to the file `ran`, and then goes on until the file `ends` is
-/// there. `ping` is what waits, as `timeout` refuses to without a console.
+/// A command that writes a line to the file `ran`, goes on until the file `ends` is there, and
+/// then runs `last`. `ping` is what waits, as `timeout` refuses to without a console.
 #[cfg(windows)]
-fn goes_on_until(ran: &Path, ends: &Path) -> String {
+fn goes_on_until(ran: &Path, ends: &Path, last: &str) -> String {
     format!(
-        "echo ran>>\"{}\"& for /L %i in (0,0,1) do @if exist \"{}\" (exit 0) else ping -n 2 127.0.0.1 >nul",
+        "echo ran>>\"{}\"& for /L %i in (0,0,1) do @if exist \"{}\" ({last}& exit 0) else ping -n 2 127.0.0.1 >nul",
         ran.display(),
         ends.display()
     )
@@ -1365,7 +1363,7 @@ impl CutOff {
             let _ = std::fs::remove_file(left);
         }
         let model = model::start(Script {
-            command: goes_on_until(&ran, &ends),
+            command: goes_on_until(&ran, &ends, "echo over"),
             purpose: String::from("확인 문구를 써요"),
             pc: Some(String::from("first-pc")),
             think: Duration::from_millis(50),
@@ -1464,7 +1462,6 @@ async fn a_pc_that_takes_the_main_session_back_tells_how_the_command_it_cut_off_
 
 /// Two PCs that leave a long command running, with one that goes on until `ends` is there on the
 /// first, which runs the main session.
-#[cfg(unix)]
 struct GoesOn {
     first: Running,
     later: Running,
@@ -1473,7 +1470,6 @@ struct GoesOn {
     ends: PathBuf,
 }
 
-#[cfg(unix)]
 impl GoesOn {
     async fn on_two_pcs(name: &str) -> Self {
         let first = home(&format!("{name}-first"));
@@ -1525,18 +1521,13 @@ impl GoesOn {
 
 /// A command that writes a line to the first file beside `home` when it starts and when it ends,
 /// which it does once the second file is there, and the script of a model that runs it.
-#[cfg(unix)]
 fn until_told(home: &Path) -> (PathBuf, PathBuf, Script) {
     let (ran, ends) = (home.with_extension("ran"), home.with_extension("ends"));
     for left in [&ran, &ends] {
         let _ = std::fs::remove_file(left);
     }
     let script = Script {
-        command: format!(
-            "echo ran >> '{0}'; until [ -e '{1}' ]; do sleep 0.1; done; echo ended >> '{0}'",
-            ran.display(),
-            ends.display()
-        ),
+        command: goes_on_until(&ran, &ends, &format!("echo ended>>\"{}\"", ran.display())),
         purpose: String::from("확인 문구를 써요"),
         think: Duration::from_millis(50),
         ..Script::default()
@@ -1544,7 +1535,6 @@ fn until_told(home: &Path) -> (PathBuf, PathBuf, Script) {
     (ran, ends, script)
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_command_goes_on_while_the_owner_is_answered_and_its_end_is_told() {
     let home = home("goes-on");
@@ -1568,7 +1558,6 @@ async fn a_long_command_goes_on_while_the_owner_is_answered_and_its_end_is_told(
     assert_eq!(times(&ran), 2);
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_command_ends_with_dotori_and_the_next_start_tells_so() {
     let home = home("goes-on-quit");
@@ -1584,7 +1573,7 @@ async fn a_long_command_ends_with_dotori_and_the_next_start_tells_so() {
     window.say("확인 명령 실행해 줘").await;
     window.reply(model::GOES_ON).await;
 
-    signal(&running, "-TERM");
+    let _asking = Window::ask_to_quit(&home).await;
     time::timeout(Duration::from_secs(20), running.daemon.wait())
         .await
         .expect("quits without waiting for the command")
@@ -1597,7 +1586,6 @@ async fn a_long_command_ends_with_dotori_and_the_next_start_tells_so() {
     assert_eq!(times(&ran), 1, "the command went on without dotori");
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_command_goes_on_when_the_main_session_moves_and_its_end_is_told_there() {
     let mut pcs = GoesOn::on_two_pcs("goes-on-move").await;
@@ -1610,7 +1598,6 @@ async fn a_long_command_goes_on_when_the_main_session_moves_and_its_end_is_told_
     assert_eq!(times(&pcs.ran), 2);
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_command_whose_pc_restarted_after_the_main_session_left_it_is_told_as_ended() {
     let mut pcs = GoesOn::on_two_pcs("goes-on-gone").await;
@@ -1624,12 +1611,11 @@ async fn a_long_command_whose_pc_restarted_after_the_main_session_left_it_is_tol
     std::fs::write(&pcs.ends, "").expect("written");
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pc_that_quits_stops_a_long_command_once_the_call_has_waited_and_tells_the_next_pc() {
     let mut cut = CutOff::soon_on("goes-on-quits", |home| daemon_that_waits(home, "6000")).await;
 
-    signal(&cut.first, "-TERM");
+    let _asking = Window::ask_to_quit(&cut.first.home).await;
     cut.there.reply(model::UNKNOWN).await;
     cut.there.say("안녕").await;
     cut.there.reply(model::OTHER).await;
@@ -1643,12 +1629,11 @@ async fn a_pc_that_quits_stops_a_long_command_once_the_call_has_waited_and_tells
     assert_eq!(times(&cut.ran), 1);
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pc_that_quits_stops_what_it_left_running_and_the_next_pc_hears_so_while_it_is_off() {
     let mut pcs = GoesOn::on_two_pcs("goes-on-off").await;
 
-    signal(&pcs.first, "-TERM");
+    let _asking = Window::ask_to_quit(&pcs.first.home).await;
     time::timeout(Duration::from_secs(20), pcs.first.daemon.wait())
         .await
         .expect("quits without waiting for the command")
@@ -1661,7 +1646,6 @@ async fn a_pc_that_quits_stops_what_it_left_running_and_the_next_pc_hears_so_whi
     assert_eq!(times(&pcs.ran), 1, "the command went on without dotori");
 }
 
-#[cfg(unix)]
 fn told_it_quit(home: &Path) -> usize {
     recorded(home)
         .iter()
@@ -1669,7 +1653,6 @@ fn told_it_quit(home: &Path) -> usize {
         .count()
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_command_the_owner_allowed_on_a_card_is_told_once_it_ended() {
     let home = home("goes-on-card");
