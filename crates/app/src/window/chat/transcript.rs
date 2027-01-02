@@ -26,7 +26,6 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
-use gpui::rems;
 
 use crate::routines;
 use crate::routines::ROUTINE;
@@ -51,11 +50,8 @@ use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::MESSAGE_RADIUS;
-use crate::window::tokens::QUOTE_LEAST;
 use crate::window::tokens::SMALL_BUTTON_ICON;
 use crate::window::tokens::SMALL_BUTTON_SIDE;
-use crate::window::topped::Widest;
-use crate::window::topped::topped;
 use crate::worded::outcome::came;
 use crate::worded::outcome::page_card_said;
 use crate::words::words;
@@ -593,7 +589,14 @@ impl ChatView {
         pen: &Pen,
         cx: &mut Context<Self>,
     ) -> Div {
-        let widest = Widest::default();
+        let quoted = quote.cloned().map(|quote| {
+            reply::quoted(theme, format!("quoted-{n}"), &quote)
+                .max_w(relative(0.8))
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    view.go_to_quoted(&quote, cx);
+                }))
+        });
         let said = div()
             .flex()
             .flex_col()
@@ -602,7 +605,6 @@ impl ChatView {
             .when(!files.is_empty(), |line| {
                 line.child(
                     self.sent_chips(theme, n, files, Edge::End, cx)
-                        .telling(&widest)
                         .max_w(relative(0.8)),
                 )
             })
@@ -614,21 +616,15 @@ impl ChatView {
                         Edge::End,
                         owner_bubble(theme, text, pen).debug_selector(move || format!("owner-{n}")),
                     )
-                    .at_least(px(if quote.is_some() { QUOTE_LEAST } else { 0. }))
-                    .telling(&widest)
                     .max_w(relative(0.8)),
                 )
             });
-        let Some(quote) = quote.cloned() else {
-            return said;
-        };
-        let quoted = reply::quoted(theme, format!("quoted-{n}"), &quote)
-            .w_full()
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                view.go_to_quoted(&quote, cx);
-            }));
-        div().child(topped(quoted, rems(0.5), px(QUOTE_LEAST), &widest, said))
+        div()
+            .flex()
+            .flex_col()
+            .items_end()
+            .children(quoted)
+            .child(said.w_full())
     }
 }
 

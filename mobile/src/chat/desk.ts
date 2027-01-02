@@ -201,10 +201,7 @@ function desk(scheme: Scheme): Sheet {
       paddingVertical: spacing.sm + TIGHT,
       boxShadow: soft(scheme, 0.4),
     },
-    quoted: {
-      ...phone.quoted,
-      paddingVertical: TIGHT,
-    },
+    quoted: { ...phone.quoted, paddingHorizontal: BUBBLE_SIDE },
     rich: { ...phone.rich, ...rows },
     tableRow: { ...phone.tableRow, gap: spacing.xl + spacing.xs },
     tableRowUnder: { ...phone.tableRowUnder, gap: spacing.xl + spacing.xs },

@@ -113,7 +113,9 @@ fn said(theme: &Theme, quote: &QuoteForm) -> Div {
         )
 }
 
-/// The line a sent message answers, shown above the message with the same corners.
+/// The line a sent message answers, in one faint line above the message. It has no fill, so the
+/// message under it can be as narrow as its own words without two boxes of different widths. Its
+/// words end where a bubble's do, and it loses letters of what was said, never of who said it.
 pub(super) fn quoted(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -125,22 +127,34 @@ pub(super) fn quoted(
         .id(id)
         .debug_selector(move || selector.clone())
         .flex()
-        .items_start()
-        .gap_2()
-        .px_3()
-        .py_1p5()
+        .items_center()
+        .gap_1()
+        .px_3p5()
+        .py_1()
         .rounded(px(MESSAGE_RADIUS))
-        .bg(theme.bubble)
+        .text_size(px(12.))
+        .line_height(px(16.))
         .cursor_pointer()
         .child(
             svg()
                 .path(REPLY_ICON)
                 .flex_none()
-                .mt(px(1.))
                 .size(px(SMALL_BUTTON_ICON))
                 .text_color(theme.muted),
         )
-        .child(said(theme, quote))
+        .child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text)
+                .child(line(speaker(quote.by))),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .text_color(theme.muted)
+                .child(line(quote.opening().to_owned())),
+        )
 }
 
 /// The line being answered, at the top of the composer, with what stops answering it at the end.

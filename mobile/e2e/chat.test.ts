@@ -100,10 +100,13 @@ function saying(page: Page, text: string) {
   });
 }
 
-async function widths(line: Locator) {
-  const quote = await line.getByTestId("quote").boundingBox();
-  const bubble = await line.getByTestId("said").locator("..").boundingBox();
-  return { quote: quote?.width ?? 0, bubble: bubble?.width ?? 0 };
+async function across(part: Locator) {
+  const box = await part.boundingBox();
+  return { width: box?.width ?? 0, right: (box?.x ?? 0) + (box?.width ?? 0) };
+}
+
+function bubbleOf(line: Locator) {
+  return line.getByTestId("said").locator("..");
 }
 
 async function inView(page: Page, line: Locator) {
@@ -171,15 +174,38 @@ test("pulling a line to the left answers it, and the answer carries its quote", 
   expect(await read(answer.getByTestId("quote"))).toContain("점심 뭐 먹지?");
 });
 
-test("a quote and the message under it are as wide as each other, however short the message", async () => {
+test("a message that answers a line is as wide as its own words, and its quote ends where it ends", async () => {
+  const page = await opened("light");
+  const words = SAMPLE_QUOTE_ANSWERS[0] ?? "";
+  await say(page, words);
+  const plain = await across(bubbleOf(saying(page, words)));
+  await say(page, SAMPLE_QUOTE_ASK);
+  await page
+    .getByTestId("quote")
+    .nth(SAMPLE_QUOTE_ANSWERS.length - 1)
+    .waitFor();
+  const answer = page
+    .getByTestId("line")
+    .filter({ has: page.getByTestId("quote") })
+    .first();
+  const bubble = await across(bubbleOf(answer));
+  const quote = await across(answer.getByTestId("quote"));
+  expect(bubble.width).toBeCloseTo(plain.width, 0);
+  expect(quote.width).toBeGreaterThan(bubble.width);
+  expect(quote.right).toBeCloseTo(bubble.right, 0);
+});
+
+test("a quote too long for its line loses its words, never the speaker's name", async () => {
   const page = await opened("light");
   await say(page, SAMPLE_QUOTE_ASK);
-  await saying(page, SAMPLE_QUOTE_ANSWERS[0] ?? "").waitFor();
-  for (const words of SAMPLE_QUOTE_ANSWERS) {
-    const { quote, bubble } = await widths(saying(page, words));
-    expect(quote).toBeGreaterThanOrEqual(tokens.size["quote-least"]);
-    expect(quote).toBeCloseTo(bubble, 0);
-  }
+  const quote = page.getByTestId("quote").first();
+  await quote.waitFor();
+  const cut = await quote
+    .locator("[dir=auto]")
+    .evaluateAll((texts) =>
+      texts.map((text) => text.scrollWidth > text.clientWidth),
+    );
+  expect(cut.slice(-2)).toEqual([false, true]);
 });
 
 test("pulling the empty space beside a reply answers it, even where the hidden to-latest button sits", async () => {
