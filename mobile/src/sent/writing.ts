@@ -32,6 +32,7 @@ export function writing(name: string): Writing {
     put(data) {
       whole = new Blob([whole, bytesOf(data)], { type });
     },
+    // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke
     done: () => URL.createObjectURL(whole),
     drop() {
       whole = new Blob();

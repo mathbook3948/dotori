@@ -34,6 +34,7 @@ export async function save(uri: string): Promise<void> {
     const writing = to.open(FileMode.WriteOnly);
     try {
       for (let left = from.size; left > 0; left -= STEP) {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop
         await writing.writeBytes(await reading.readBytes(Math.min(STEP, left)));
       }
     } finally {

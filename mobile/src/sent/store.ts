@@ -48,7 +48,11 @@ export const PIECE_WAIT_MS = 75_000;
 export function picturesIn(lines: readonly Line[]): readonly SentFile[] {
   return lines
     .slice(-UNASKED_LINES)
-    .reduce<readonly SentFile[]>((files, line) => [...line.files, ...files], [])
+    .reduce<readonly SentFile[]>(
+      // react-doctor-disable-next-line react-doctor/no-spread-accumulator-in-reduce
+      (files, line) => [...line.files, ...files],
+      [],
+    )
     .filter((file) => isImage(file.name));
 }
 
