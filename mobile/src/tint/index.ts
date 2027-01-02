@@ -1,4 +1,4 @@
-import { dusk } from "../dusk";
+import { dusk } from "../dusk/here";
 import { connection } from "../pc";
 import { paint } from "./paint";
 import { keepGround } from "./store";
