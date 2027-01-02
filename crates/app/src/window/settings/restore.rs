@@ -21,7 +21,6 @@ use jiff::tz::TimeZone;
 use super::Note;
 use super::SettingsView;
 use super::fields::field_box;
-use super::fields::row_button;
 use super::fields::row_icon_button;
 use crate::backup;
 use crate::backup::Refused;
@@ -33,6 +32,7 @@ use crate::settings::Settings;
 use crate::when;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::IMPORT_ICON;
+use crate::window::icons::UNDO_ICON;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::modal;
@@ -127,7 +127,7 @@ impl SettingsView {
     ) -> Vec<AnyElement> {
         let said = &words().settings;
         let undo = self.restore.can_undo.then(|| {
-            row_button(theme, "restore-undo", said.restore_undo, ready)
+            row_icon_button(theme, "restore-undo", UNDO_ICON, said.restore_undo, ready)
                 .in_tab_order(theme)
                 .on_click(cx.listener(|view, _, window, cx| {
                     view.ask_to_restore(From::BeforeRestore, window, cx);
