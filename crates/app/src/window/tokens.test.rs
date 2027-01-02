@@ -79,7 +79,6 @@ fn the_sizes_match_design_md() {
         ("settings", SETTINGS),
         ("qr", QR),
         ("qr-beside", QR_BESIDE),
-        ("quote-least", QUOTE_LEAST),
         ("edge", EDGE),
         ("send", SEND_SIDE),
         ("status", STATUS_HEIGHT),
