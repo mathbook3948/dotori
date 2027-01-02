@@ -64,5 +64,6 @@ function run(argv) {
   });
   window.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);
+  $.NSFileHandle.fileHandleWithStandardOutput.writeData($("shown\n").dataUsingEncoding($.NSUTF8StringEncoding));
   app.run;
 }

@@ -215,9 +215,15 @@ mod atspi {
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod native {
+    #[cfg(target_os = "macos")]
+    use std::io::BufRead;
+    #[cfg(target_os = "macos")]
+    use std::io::BufReader;
     use std::path::PathBuf;
     use std::process::Child;
     use std::process::Command;
+    #[cfg(target_os = "macos")]
+    use std::process::Stdio;
     use std::sync::Mutex;
     use std::sync::MutexGuard;
     use std::time::Duration;
@@ -293,11 +299,18 @@ mod native {
 
     #[cfg(target_os = "macos")]
     fn started(title: &str, args: &[&str]) -> Child {
-        Command::new("osascript")
+        let mut app = Command::new("osascript")
             .args(["-l", "JavaScript", &format!("{FIXTURES}/window.js"), title])
             .args(args)
+            .stdout(Stdio::piped())
             .spawn()
-            .expect("the test window starts")
+            .expect("the test window starts");
+        let mut said = String::new();
+        BufReader::new(app.stdout.take().expect("piped"))
+            .read_line(&mut said)
+            .expect("read from the test window");
+        assert_eq!(said, "shown\n", "the test window opens");
+        app
     }
 
     fn listed(helper: &Helper, title: &str) -> Window {
