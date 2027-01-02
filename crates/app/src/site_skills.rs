@@ -13,6 +13,7 @@ use dotori_core::llm::Model;
 use dotori_core::llm::TaskRequest;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
+use dotori_mcp::on_this_machine;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::MAIN;
@@ -84,7 +85,8 @@ impl Timing {
 /// What reading one stretch came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
-    /// Nothing in it was worth a skill.
+    /// Nothing in it was worth a skill, or the site is a server on this PC, whose address says
+    /// nothing about what runs there next time.
     Passed,
     /// The model had nothing to add.
     Kept,
@@ -167,7 +169,7 @@ impl SiteSkills {
                 continue;
             };
             let signals = episode.signals();
-            let outcome = if signals.is_empty() {
+            let outcome = if signals.is_empty() || on_this_machine(&unread.origin) {
                 Outcome::Passed
             } else {
                 self.extract(&unread.origin, &episode, &signals).await?
