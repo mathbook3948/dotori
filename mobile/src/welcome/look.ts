@@ -1,9 +1,9 @@
 import { StyleSheet } from "react-native";
 import { moves } from "../character/look";
+import { perScheme } from "../perScheme";
 import {
   feature,
   palettes,
-  perScheme,
   rounded,
   size,
   soft,
