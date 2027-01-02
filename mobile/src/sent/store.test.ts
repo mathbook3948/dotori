@@ -249,14 +249,30 @@ test("a picture seen before there is a link comes once there is one", () => {
   expect(asked).toEqual(["/1/a.png@0"]);
 });
 
-test("a file half here is asked for from its start when the link starts again", () => {
+test("a file half here goes on from there when another channel is opened", () => {
   const { store, asked, dropped, comesBack, piece } = rig();
   open(store);
-  store.take({ id: "/1/b.pdf", name: "b.pdf" }, () => {});
+  const got: string[] = [];
+  store.take({ id: "/1/b.pdf", name: "b.pdf" }, (uri) => got.push(uri));
   piece("/1/b.pdf", 0, 6);
   comesBack();
-  expect(dropped).toEqual(["b.pdf"]);
-  expect(asked.at(-1)).toBe("/1/b.pdf@0");
+  expect(dropped).toEqual([]);
+  expect(store.snapshot().coming.get("/1/b.pdf")).toBe(0.5);
+  piece("/1/b.pdf", 3, 6, "BBBB");
+  expect(asked).toEqual(["/1/b.pdf@0", "/1/b.pdf@3"]);
+  expect(got).toEqual(["b.pdf:AAAABBBB"]);
+});
+
+test("pictures of the channel left are not fetched ahead of those of the one opened", () => {
+  const { store, asked, says, comesBack, piece } = rig();
+  open(store);
+  says([line("1", "a.png", "b.png")]);
+  says([]);
+  comesBack();
+  says([line("2", "c.png")]);
+  piece("/1/a.png", 0, 3);
+  piece("/2/c.png", 0, 3);
+  expect(asked).toEqual(["/1/a.png@0", "/2/c.png@0"]);
 });
 
 test("a name a PC gives stays one plain file name", () => {
