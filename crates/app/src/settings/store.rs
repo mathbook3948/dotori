@@ -27,6 +27,8 @@ use super::Settings;
 use super::UNCHOSEN_MS;
 use super::connector_of_time;
 use super::connector_time;
+#[cfg(feature = "window")]
+use crate::settings_copies::SHARED_PARTS;
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
@@ -358,6 +360,54 @@ fn stamp_connectors(
         keep_time(connection, &key, now_ms().max(stamped.saturating_add(1)))?;
     }
     Ok(())
+}
+
+/// Takes everything that belongs to this PC alone out of the settings file at `path`, which
+/// should be a copy: the parts the PCs do not share, and the connectors that stay on one PC.
+#[cfg(feature = "window")]
+pub(crate) fn leave_only_shared(path: &Path) -> Result<(), String> {
+    let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
+    let connection = open(path)?;
+    immediate(&connection, |connection| {
+        let found: Option<String> = connection
+            .query_row(
+                "SELECT value FROM parts WHERE name = ?1",
+                [CONNECTORS],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let found: Vec<RelaySettings> = found
+            .map(|found| serde_json::from_str(&found))
+            .transpose()
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?
+            .unwrap_or_default();
+        let (shared, own): (Vec<_>, Vec<_>) = found.into_iter().partition(RelaySettings::shared);
+        for connector in own {
+            let key = connector_time(&connector.name);
+            connection.execute("DELETE FROM part_times WHERE name = ?1", [key])?;
+        }
+        connection.execute(
+            "UPDATE parts SET value = ?2 WHERE name = ?1",
+            params![CONNECTORS, serde_json::json!(shared).to_string()],
+        )?;
+        for table in ["parts", "part_times"] {
+            let names: Vec<String> = connection
+                .prepare(&format!("SELECT name FROM {table}"))?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for name in names {
+                if name != CONNECTORS
+                    && connector_of_time(&name).is_none()
+                    && !SHARED_PARTS.contains(&name.as_str())
+                {
+                    connection.execute(&format!("DELETE FROM {table} WHERE name = ?1"), [name])?;
+                }
+            }
+        }
+        Ok(())
+    })
+    .and_then(|()| connection.execute_batch("PRAGMA journal_mode = DELETE; VACUUM"))
+    .map_err(fail)
 }
 
 fn unchosen(name: &str, value: Option<&Value>) -> bool {

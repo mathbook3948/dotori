@@ -244,6 +244,21 @@ pub(crate) struct SettingsCopies {
     settings: PathBuf,
 }
 
+/// The names of the settings parts every PC shares whole. The connectors are shared one by one.
+#[cfg(feature = "window")]
+pub(crate) const SHARED_PARTS: [&str; 10] = [
+    "model",
+    "chat_agent",
+    COMMANDS_ASK,
+    "slack",
+    "memory",
+    "telegram",
+    "discord",
+    "assistant",
+    instructions::PART,
+    "language",
+];
+
 /// Whether `heard` carries another PC's settings.
 pub(crate) fn shares(heard: &Heard) -> bool {
     heard.message.get("kind").and_then(Value::as_str) == Some("settings")

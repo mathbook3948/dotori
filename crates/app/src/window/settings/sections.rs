@@ -133,6 +133,7 @@ pub(crate) enum Part {
     Browser,
     Login,
     Commands,
+    Backup,
     Model,
     SubSessions,
     Search,
@@ -149,7 +150,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    pub(super) const ALL: [Self; 21] = [
+    pub(super) const ALL: [Self; 22] = [
         Self::Identity,
         Self::Instructions,
         Self::Look,
@@ -159,6 +160,7 @@ impl Part {
         Self::Browser,
         Self::Login,
         Self::Commands,
+        Self::Backup,
         Self::Model,
         Self::SubSessions,
         Self::Usage,
@@ -185,6 +187,7 @@ impl Part {
                 | Self::Browser
                 | Self::Login
                 | Self::Commands
+                | Self::Backup
                 | Self::Slack
                 | Self::Telegram
                 | Self::Discord
@@ -215,7 +218,8 @@ impl Part {
             | Self::ChecksIn
             | Self::Browser
             | Self::Login
-            | Self::Commands => Section::General,
+            | Self::Commands
+            | Self::Backup => Section::General,
             Self::Model | Self::Search => Section::Model,
             Self::SubSessions => Section::SubSessions,
             Self::Usage => Section::Usage,
@@ -248,6 +252,7 @@ impl Part {
             Self::Vault => "part-vault",
             Self::Login => "part-login",
             Self::Commands => "part-commands",
+            Self::Backup => "part-backup",
             Self::Usage => "part-usage",
             Self::About => "part-about",
         }

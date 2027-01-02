@@ -14,7 +14,7 @@ publish = false
 [features]
 default = ["window"]
 # The tray and the windows. Without it, the build is the one for a Linux server without a desktop.
-window = ["dep:dotori-voice", "dep:gpui", "dep:gpui_platform", "dep:raw-window-handle", "dep:rfd", "dep:tray-icon", "dep:unicode-width"]
+window = ["dep:argon2", "dep:dotori-voice", "dep:gpui", "dep:gpui_platform", "dep:raw-window-handle", "dep:rfd", "dep:tray-icon", "dep:unicode-width", "dep:zip"]
 
 [dependencies]
 dotori-connectors = { path = "../connectors" }
@@ -29,6 +29,7 @@ dotori-native = { path = "../native" }
 dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
 dotori-voice = { path = "../voice", optional = true }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"], optional = true }
 chacha20poly1305 = "0.11.0"
 getrandom = "0.4"
 # Without no_thp, mimalloc asks Linux for 2 MB pages, and the small heap of an idle dotori fills few of
@@ -56,6 +57,7 @@ resvg = { version = "0.45.1", default-features = false }
 rfd = { version = "0.18.0", optional = true }
 uuid = { version = "1.29.3", features = ["v7"] }
 qrcode = { version = "0.15.0", default-features = false }
+zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1.1.6", features = ["process"] }

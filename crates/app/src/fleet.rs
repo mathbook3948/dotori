@@ -21,11 +21,14 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_memory::FoundFact;
+use dotori_memory::Memory;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::instructions::one_line;
 use crate::main_session::Linked;
 use crate::settings::ProviderSettings;
 use crate::settings::RunnerKind;
@@ -34,6 +37,7 @@ const PROVIDERS: &str = "providers";
 const CARRIES: &str = "carries";
 const ANSWERS_AGAIN: &str = "answers_again";
 const TELL_BACK: &str = "tell_back";
+const MOST_FACTS: usize = 10;
 
 /// A provider as the PCs tell each other of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,9 +357,57 @@ fn message(own: &Told) -> Value {
 }
 
 /// The main session's toolbox with `list_providers` added while any provider is there to name.
+/// Which PC a job goes to is picked from that list, and a message about the job seldom reads like
+/// what the owner said of the PCs, so the list comes with the facts memory has about them.
 pub(crate) struct Listing {
     pub(crate) fleet: Arc<Fleet>,
+    pub(crate) memory: Arc<Memory>,
     pub(crate) rest: Arc<dyn Toolbox>,
+}
+
+impl Listing {
+    async fn listed(&self) -> String {
+        let listing = self.fleet.listing();
+        let pcs = pcs_in(&listing);
+        let facts = if pcs.is_empty() {
+            Vec::new()
+        } else {
+            self.memory
+                .facts_about(pcs, MOST_FACTS)
+                .await
+                .unwrap_or_else(|error| {
+                    eprintln!(
+                        "dotori: the list of providers goes without what memory says: {error}"
+                    );
+                    Vec::new()
+                })
+        };
+        with_facts(&listing, &facts)
+    }
+}
+
+fn pcs_in(listing: &Value) -> Vec<String> {
+    let mut pcs: Vec<String> = Vec::new();
+    for row in listing.as_array().into_iter().flatten() {
+        if let Some(pc) = row["pc"].as_str()
+            && !pcs.iter().any(|held| held == pc)
+        {
+            pcs.push(pc.to_owned());
+        }
+    }
+    pcs
+}
+
+fn with_facts(listing: &Value, facts: &[FoundFact]) -> String {
+    let mut text = listing.to_string();
+    if !facts.is_empty() {
+        text.push_str("\n\nWhat memory says about these PCs:");
+        for fact in facts {
+            text.push_str("\n- ");
+            text.push_str(&one_line(&fact.text));
+        }
+    }
+    text
 }
 
 impl Toolbox for Listing {
@@ -366,7 +418,10 @@ impl Toolbox for Listing {
                 name: ToolName::own(LIST_PROVIDERS),
                 description: String::from(
                     "Lists the sub-session providers you may hand a job to with `delegate`, on \
-                     every PC of the owner, with each one's id, name, kind and PC. A provider \
+                     every PC of the owner, with each one's id, name, kind and PC, and then what memory \
+                     says about those PCs. When that tells which PC a job belongs on and the \
+                     owner named no other, hand it to one there, and if none there can take it, \
+                     tell the owner instead of using another PC. A provider \
                      may sign in to an account only its PC has. Without an id, `delegate` uses \
                      the first provider of the one PC that has any, and refuses while several \
                      PCs have some.",
@@ -379,8 +434,7 @@ impl Toolbox for Listing {
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if call.name == LIST_PROVIDERS {
-            let listing = self.fleet.listing().to_string();
-            return Box::pin(async move { Ok(ToolOutput::from(listing)) });
+            return Box::pin(async move { Ok(ToolOutput::from(self.listed().await)) });
         }
         self.rest.run(call)
     }

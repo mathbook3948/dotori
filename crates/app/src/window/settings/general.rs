@@ -20,6 +20,7 @@ use super::SettingsView;
 use super::fields::SEGMENT_PADDING;
 use super::fields::SEGMENT_TEXT;
 use super::fields::field_box;
+use super::fields::row_button;
 use super::fields::segment;
 use super::fields::switch;
 use super::picker::LANGUAGE_PICKER;
@@ -508,19 +509,7 @@ fn path_field(
                 .child(field_box(theme, window, cx, input, alarm)),
         )
         .child(
-            div()
-                .id(id)
-                .debug_selector(move || id.to_owned())
-                .flex_none()
-                .px_4()
-                .py_1p5()
-                .rounded_lg()
-                .cursor_pointer()
-                .font_weight(FontWeight::MEDIUM)
-                .bg(theme.canvas)
-                .text_color(theme.text)
-                .hover(|button| button.bg(theme.bubble))
-                .child(words().settings.choose_path)
+            row_button(theme, id, words().settings.choose_path, true)
                 .in_tab_order(theme)
                 .on_click(choose),
         )
