@@ -3,6 +3,7 @@ use dotori_core::conversation::Action;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::Tokens;
+use dotori_core::llm::Unsent;
 use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use dotori_core::sub_session::LIST_PROVIDERS;
@@ -20,6 +21,8 @@ use serde_json::value::RawValue;
 use crate::attachment::Named;
 
 pub(crate) const SAY: &str = "say";
+pub(crate) const END_TURN: &str = "end_turn";
+const ENDED: &str = "Your turn ended without a message.";
 const MAX_FILES: usize = 10;
 pub(crate) use dotori_core::sub_session::DELEGATE;
 
@@ -31,11 +34,17 @@ pub(crate) struct Use {
     pub(crate) input: String,
 }
 
-/// A call the connector turned down before core saw it, such as `say` without a thread.
+/// A call the connector answered before core saw it: one it turned down, such as `say` without a
+/// thread, or `end_turn`. Both are kept as turned down, so a linked PC on an older version still
+/// gives the provider a result for `end_turn`. It gives it as a failed one, which changes nothing
+/// as the turn is over.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Rejected {
     pub(crate) id: String,
     pub(crate) detail: String,
+    /// The call was `end_turn`, which did what it is for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) ended: bool,
 }
 
 /// What a connector stores in `ModelTrace::data`. `ids[k]` is the provider's id for action `k`.
@@ -62,6 +71,17 @@ pub(crate) struct Decided {
     pub(crate) ids: Vec<String>,
     pub(crate) rejected: Vec<Rejected>,
     pub(crate) more: bool,
+}
+
+impl Decided {
+    /// `wrote`, the plain text of the reply, when nothing beside it does anything.
+    pub(crate) fn unsent(&self, wrote: Option<String>) -> Option<Unsent> {
+        let alone = self.actions.is_empty() && self.rejected.iter().all(|call| call.ended);
+        wrote.filter(|_| alone).map(|text| Unsent {
+            text,
+            ended: !self.rejected.is_empty(),
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -97,6 +117,14 @@ pub(crate) fn decide(uses: Vec<Use>) -> Decided {
     let mut decided = Decided::default();
     let only_says = uses.iter().all(|call| call.name == SAY);
     for call in uses {
+        if call.name == END_TURN {
+            decided.rejected.push(Rejected {
+                id: call.id,
+                detail: String::from(ENDED),
+                ended: true,
+            });
+            continue;
+        }
         match action_of(&call) {
             Ok(Asked { action, done }) => {
                 decided.more = match done {
@@ -110,6 +138,7 @@ pub(crate) fn decide(uses: Vec<Use>) -> Decided {
             Err(detail) => decided.rejected.push(Rejected {
                 id: call.id,
                 detail,
+                ended: false,
             }),
         }
     }
@@ -117,7 +146,9 @@ pub(crate) fn decide(uses: Vec<Use>) -> Decided {
         .actions
         .iter()
         .any(|action| matches!(action, Action::Delegate(_)));
-    decided.more = (decided.more && !hands_off) || !decided.rejected.is_empty();
+    let ends = decided.rejected.iter().any(|call| call.ended);
+    let turned_down = decided.rejected.iter().any(|call| !call.ended);
+    decided.more = (decided.more && !hands_off && !ends) || turned_down;
     decided
 }
 
@@ -227,7 +258,14 @@ pub async fn bring_files<'a>(
         reply.actions.remove(at);
         if let Some(trace) = &mut trace {
             let id = trace.ids.remove(at);
-            trace.rejected.insert(0, Rejected { id, detail });
+            trace.rejected.insert(
+                0,
+                Rejected {
+                    id,
+                    detail,
+                    ended: false,
+                },
+            );
         }
     }
     if let (Some(kept), Some(trace)) = (&mut reply.trace, trace)
@@ -301,8 +339,8 @@ pub(crate) fn zone(name: Option<&str>) -> TimeZone {
         .unwrap_or_else(TimeZone::system)
 }
 
-/// The tools the model sees: core's built-in `say` and, when the toolbox lists providers,
-/// `delegate`, then the toolbox's. A toolbox tool that reuses a built-in name is left out.
+/// The tools the model sees: the built-in `say` and `end_turn` and, when the toolbox lists
+/// providers, `delegate`, then the toolbox's. A toolbox tool that reuses a built-in name is left out.
 pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
     let mut tools = vec![
         ToolSpec {
@@ -320,6 +358,17 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
             ),
             input_schema: with_file(
                 r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":FILE,"description":"Files to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."},"done":{"type":"boolean","description":"True when you have said all you can say now, also when you wait for the owner or a sub-session. False when any part of your answer is still to come."}},"required":["thread","text","done"],"additionalProperties":false}"#,
+            ),
+        },
+        ToolSpec {
+            name: ToolName::own(END_TURN),
+            description: String::from(
+                "End your turn without a message, when nobody needs to hear more from you now. \
+                 Write nothing beside it. Never call it while a question, a result or a failure \
+                 the owner has not heard of is open: send that with `say`.",
+            ),
+            input_schema: String::from(
+                r#"{"type":"object","properties":{},"additionalProperties":false}"#,
             ),
         },
         ToolSpec {
@@ -362,7 +411,7 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
     tools.extend(
         toolbox
             .iter()
-            .filter(|spec| spec.name != SAY && spec.name != DELEGATE)
+            .filter(|spec| spec.name != SAY && spec.name != END_TURN && spec.name != DELEGATE)
             .cloned(),
     );
     tools

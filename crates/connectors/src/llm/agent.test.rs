@@ -203,7 +203,10 @@ async fn codex_gets_dotoris_tools_in_place_of_its_own() {
         pictures: Vec::new(),
     });
     let ended = live.next().await.expect("the turn ends");
-    assert_eq!(ended.unsent.as_deref(), Some("Said it."));
+    assert_eq!(
+        ended.unsent.as_ref().map(|unsent| unsent.text.as_str()),
+        Some("Said it.")
+    );
     let heard = heard.lock().expect("unpoisoned");
     let sent = |name: &str| {
         heard
@@ -227,7 +230,7 @@ async fn codex_gets_dotoris_tools_in_place_of_its_own() {
         .iter()
         .filter_map(|tool| tool["name"].as_str())
         .collect();
-    assert_eq!(tools, ["say"]);
+    assert_eq!(tools, ["say", "end_turn"]);
     let answered = heard
         .iter()
         .find(|message| message["id"] == 70)
@@ -269,7 +272,10 @@ async fn a_call_dotori_turns_down_goes_back_to_the_agent_without_a_reply() {
     );
     live.take(Step::Prompt(vec![Piece::Text(String::from("Hi."))]));
     let ended = live.next().await.expect("the turn ends");
-    assert_eq!(ended.unsent.as_deref(), Some("Gave up."));
+    assert_eq!(
+        ended.unsent.as_ref().map(|unsent| unsent.text.as_str()),
+        Some("Gave up.")
+    );
     let heard = heard.lock().expect("unpoisoned");
     let reply = &heard[2]["response"]["response"]["mcp_response"];
     assert_eq!(reply["result"]["isError"], true);
@@ -282,6 +288,7 @@ fn idle(sent: Vec<Turn>) -> Live {
         held: Vec::new(),
         busy: false,
         later: Vec::new(),
+        ended: false,
         prompts: mpsc::unbounded_channel().0,
         events: mpsc::unbounded_channel().1,
         _tasks: Vec::new(),
@@ -474,7 +481,33 @@ async fn what_came_while_the_agent_gave_up_on_its_call_is_its_next_prompt() {
     });
     let reply = live.next().await.expect("a turn");
     assert_eq!(asked.try_recv(), Ok(vec![Piece::Text(String::from("b"))]));
-    assert_eq!(reply.unsent.as_deref(), Some("Heard."));
+    assert_eq!(
+        reply.unsent.as_ref().map(|unsent| unsent.text.as_str()),
+        Some("Heard.")
+    );
+}
+
+#[tokio::test]
+async fn an_agent_hears_its_end_was_taken_and_its_last_words_are_known_as_a_remark() {
+    let (said, events) = mpsc::unbounded_channel();
+    let (answer, answered) = oneshot::channel();
+    let mut live = Live {
+        events,
+        ..idle(Vec::new())
+    };
+    said.send(Event::Called {
+        name: String::from("end_turn"),
+        input: json!({}),
+        answer,
+    })
+    .expect("listening");
+    said.send(Event::Ended(Ok(String::from("Nothing to add."))))
+        .expect("listening");
+
+    let reply = live.next().await.expect("the turn ends");
+
+    assert!(answered.await.expect("an answer").is_ok());
+    assert!(reply.unsent.expect("its last words").ended);
 }
 
 #[tokio::test(start_paused = true)]
@@ -615,7 +648,10 @@ async fn main_chat_over_acp_never_switches_to_auto_mode_or_auto_approves() {
     );
     live.take(Step::Prompt(vec![Piece::Text(String::from("Hi."))]));
     let ended = live.next().await.expect("the turn ends");
-    assert_eq!(ended.unsent.as_deref(), Some("Stopped."));
+    assert_eq!(
+        ended.unsent.as_ref().map(|unsent| unsent.text.as_str()),
+        Some("Stopped.")
+    );
     let heard = heard.lock().expect("unpoisoned");
     assert!(
         heard

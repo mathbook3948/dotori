@@ -262,7 +262,11 @@ fn text_or_a_refusal_with_no_call_is_unsent() {
     let with_call = r#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Looking."}]},{"type":"function_call","call_id":"c","name":"read_file","arguments":""}]}"#;
 
     assert_eq!(
-        parse(text).expect("parsed").unsent.as_deref(),
+        parse(text)
+            .expect("parsed")
+            .unsent
+            .as_ref()
+            .map(|unsent| unsent.text.as_str()),
         Some("It stays.\n\nNot that.")
     );
     let reply = parse(with_call).expect("parsed");

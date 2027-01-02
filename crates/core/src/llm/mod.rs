@@ -103,11 +103,20 @@ pub struct TaskRequest {
 pub struct ModelReply {
     pub actions: Vec<Action>,
     pub trace: Option<ModelTrace>,
-    /// The text the model wrote when it called no tool, which reached no one.
-    pub unsent: Option<String>,
+    /// The text the model wrote when it called no tool that does anything, which reached no one.
+    pub unsent: Option<Unsent>,
     /// The model is not done and is to be called again: it said so beside its
     /// words, or one of its calls was turned down.
     pub more: bool,
+}
+
+/// Text that reached no one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsent {
+    pub text: String,
+    /// The model also said that it ends its turn without a word, so the text is most likely a
+    /// remark to itself.
+    pub ended: bool,
 }
 
 /// What a connector needs to replay a reply exactly, such as the provider's raw content with

@@ -35,7 +35,7 @@ const READ: &str = "The owner has already read this answer: dotori shows it in t
                     word for word. Do not say it again there, not even in short. Say only what it \
                     does not: what you make of it with what else you know, a choice it leaves to \
                     the owner without asking, or what you do next. When there is none of that, \
-                    end without saying anything.";
+                    call end_turn.";
 
 const FROM_ANOTHER_APP: &str = "If they asked for it from another app, it is not shown there, so \
                                 tell them on that thread what it says.";
