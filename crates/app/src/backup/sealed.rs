@@ -5,6 +5,9 @@
 //! stands open beside the stream, so nothing opens once that was changed.
 
 use std::io;
+use std::io::Read;
+use std::io::Seek;
+use std::io::SeekFrom;
 use std::io::Write;
 
 use argon2::Algorithm;
@@ -19,6 +22,7 @@ use chacha20poly1305::XNonce;
 use chacha20poly1305::aead::Aead;
 use chacha20poly1305::aead::Payload;
 use dotori_secret::Secret;
+use serde::Deserialize;
 use serde::Serialize;
 
 use crate::keychain::KEY_BYTES;
@@ -31,9 +35,13 @@ const NONCE_BYTES: usize = 24;
 const MEMORY_KIB: u32 = 64 << 10;
 const PASSES: u32 = 3;
 const LANES: u32 = 4;
+const MOST_MEMORY_KIB: u32 = 256 << 10;
+const MOST_PASSES: u32 = 16;
+const MOST_LANES: u32 = 16;
+const TAG_BYTES: usize = 16;
 
 /// What it takes beside the password to make the key again. None of it is secret.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub(super) struct Lock {
     salt: String,
     memory_kib: u32,
@@ -53,6 +61,21 @@ impl Lock {
             lanes: LANES,
         };
         Ok((lock, key))
+    }
+
+    /// The key `password` makes for this lock. A lock that asks for far more work than any this
+    /// dotori makes is refused.
+    pub(super) fn key(&self, password: &Secret<String>) -> Result<Secret<Key>, String> {
+        if self.memory_kib > MOST_MEMORY_KIB || self.passes > MOST_PASSES || self.lanes > MOST_LANES
+        {
+            return Err(String::from(
+                "the lock of the backup asks for too much work",
+            ));
+        }
+        let salt = STANDARD
+            .decode(&self.salt)
+            .map_err(|error| error.to_string())?;
+        key(password, &salt, (self.memory_kib, self.passes, self.lanes))
     }
 }
 
@@ -151,6 +174,119 @@ impl<W: Write> Write for Sealing<W> {
 
     fn flush(&mut self) -> io::Result<()> {
         self.out.flush()
+    }
+}
+
+/// Opens a sealed stream that lies in `from` at `start`, chunk by chunk, wherever it is read.
+pub(super) struct Opening<R> {
+    from: R,
+    cipher: XChaCha20Poly1305,
+    header: Vec<u8>,
+    prefix: [u8; PREFIX_BYTES],
+    start: u64,
+    sealed: u64,
+    at: u64,
+    open: Option<(u64, Vec<u8>)>,
+}
+
+impl<R: Read + Seek> Opening<R> {
+    /// Begins with the last chunk, so nothing is given of a stream that was cut off or of one the
+    /// key does not open. `None` then.
+    pub(super) fn new(
+        key: &Secret<Key>,
+        header: Vec<u8>,
+        mut from: R,
+        start: u64,
+        length: u64,
+    ) -> io::Result<Option<Self>> {
+        let mut prefix = [0; PREFIX_BYTES];
+        let Some(sealed) = length
+            .checked_sub(PREFIX_BYTES as u64)
+            .filter(|sealed| *sealed >= TAG_BYTES as u64)
+        else {
+            return Ok(None);
+        };
+        let end = from.seek(SeekFrom::End(0))?;
+        if start.checked_add(length).is_none_or(|ends| ends > end) {
+            return Ok(None);
+        }
+        from.seek(SeekFrom::Start(start))?;
+        from.read_exact(&mut prefix)?;
+        let mut opening = Self {
+            from,
+            cipher: XChaCha20Poly1305::new(key.expose().into()),
+            header,
+            prefix,
+            start: start + PREFIX_BYTES as u64,
+            sealed,
+            at: 0,
+            open: None,
+        };
+        let last = opening.last();
+        Ok(opening.chunk(last)?.then_some(opening))
+    }
+
+    fn last(&self) -> u64 {
+        self.sealed.div_ceil((CHUNK + TAG_BYTES) as u64) - 1
+    }
+
+    fn length(&self) -> u64 {
+        self.sealed
+            .saturating_sub((self.last() + 1) * TAG_BYTES as u64)
+    }
+
+    fn chunk(&mut self, number: u64) -> io::Result<bool> {
+        let size = (CHUNK + TAG_BYTES) as u64;
+        let begins = number * size;
+        let mut sealed = Vec::with_capacity(CHUNK + TAG_BYTES);
+        self.from.seek(SeekFrom::Start(self.start + begins))?;
+        (&mut self.from)
+            .take(size.min(self.sealed - begins))
+            .read_to_end(&mut sealed)?;
+        let count = u32::try_from(number).map_err(io::Error::other)?;
+        let opened = self.cipher.decrypt(
+            &nonce(&self.prefix, count, number == self.last()),
+            Payload {
+                msg: &sealed,
+                aad: &self.header,
+            },
+        );
+        self.open = opened.ok().map(|opened| (number, opened));
+        Ok(self.open.is_some())
+    }
+}
+
+impl<R: Read + Seek> Read for Opening<R> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        if self.at >= self.length() || into.is_empty() {
+            return Ok(0);
+        }
+        let number = self.at / CHUNK as u64;
+        if self.open.as_ref().is_none_or(|(open, _)| *open != number) && !self.chunk(number)? {
+            return Err(io::Error::other("a part of the backup was changed"));
+        }
+        let within = usize::try_from(self.at % CHUNK as u64).map_err(io::Error::other)?;
+        let given = self
+            .open
+            .as_ref()
+            .and_then(|(_, open)| open.get(within..))
+            .unwrap_or_default();
+        let taken = given.len().min(into.len());
+        into[..taken].copy_from_slice(&given[..taken]);
+        self.at += taken as u64;
+        Ok(taken)
+    }
+}
+
+impl<R: Read + Seek> Seek for Opening<R> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let at = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(by) => self.length().checked_add_signed(by),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+        };
+        self.at = at.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        Ok(self.at)
     }
 }
 

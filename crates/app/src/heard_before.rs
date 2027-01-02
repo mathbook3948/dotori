@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use dotori_connectors::channel::earlier::Apart;
 use dotori_connectors::channel::earlier::Earlier;
 use dotori_connectors::channel::earlier::HeardBefore;
+use dotori_connectors::channel::earlier::at_ms;
 use dotori_connectors::peer::lease::Gap;
 use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_core::BoxFuture;
@@ -18,6 +19,7 @@ use crate::main_session::MAIN_JOB;
 
 pub(crate) struct Recorded {
     records: SqliteStore,
+    lives_since: i64,
     linked: OnceLock<Linked>,
 }
 
@@ -28,9 +30,12 @@ impl fmt::Debug for Recorded {
 }
 
 impl Recorded {
-    pub(crate) fn new(records: SqliteStore) -> Self {
+    /// `lives_since` is when the backup the record comes from was restored, or 0. What was said
+    /// before then is not asked for, as it was said to a dotori the restore undid.
+    pub(crate) fn new(records: SqliteStore, lives_since: i64) -> Self {
         Self {
             records,
+            lives_since,
             linked: OnceLock::new(),
         }
     }
@@ -69,7 +74,14 @@ impl HeardBefore for Recorded {
                 .earlier(channel.as_str(), SystemTime::now())
                 .await
                 .map_err(|error| error.to_string())?;
-            Ok(Earlier { apart, ..earlier })
+            let erased = earlier
+                .erased
+                .max((self.lives_since > 0).then(|| at_ms(self.lives_since)));
+            Ok(Earlier {
+                apart,
+                erased,
+                ..earlier
+            })
         })
     }
 }

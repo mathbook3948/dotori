@@ -33,9 +33,14 @@ use crate::vault::SecretCopy;
 use crate::vault::Vault;
 
 mod sealed;
+mod unpack;
 
 use sealed::Lock;
 use sealed::Sealing;
+pub(crate) use unpack::Refused;
+pub(crate) use unpack::look;
+pub(crate) use unpack::restore;
+pub(crate) use unpack::undo;
 
 const FORMAT: u32 = 1;
 const ABOUT: &str = "about.json";

@@ -38,6 +38,12 @@ use crate::settings::leave_only_own;
 use crate::settings::let_go;
 use crate::settings_copies::SettingsCopies;
 
+mod restore;
+
+#[cfg(feature = "window")]
+pub(crate) use restore::asked_to_restore;
+
+const DROPPED: &str = "dropped";
 const KEPT_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const LOOK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const WINDOWS_WAIT: Duration = if cfg!(test) {
@@ -58,12 +64,16 @@ pub(crate) enum After {
     StartsAgain,
 }
 
-/// Starts this PC over when it is behind, before anything opens its data. Says whether a window
+/// Puts an unpacked backup in the place of this PC's data, or starts this PC over when it is
+/// behind, before anything opens its data. Says whether a window
 /// was open before and comes back. When something keeps the data in place, this PC goes on with
 /// it as it was and tries again later. It fails only when the data is neither in its place nor
 /// whole aside, as dotori must not start with a part of it.
 pub(crate) fn settle(home: &Home) -> Result<bool, String> {
     let store = PcStore::new(home);
+    if restore::settle(home, &store)? {
+        return Ok(true);
+    }
     let behind = match store.behind() {
         Ok(Some(behind)) => behind,
         Ok(None) => {
@@ -103,7 +113,8 @@ pub(crate) fn make_way(home: &Home) {
     }
 }
 
-fn aside(home: &Home, generation: &Generation) -> PathBuf {
+/// Where this PC set aside what it held before it took the data of `generation`.
+pub(crate) fn aside(home: &Home, generation: &Generation) -> PathBuf {
     let id: String = generation
         .id
         .chars()
@@ -114,21 +125,38 @@ fn aside(home: &Home, generation: &Generation) -> PathBuf {
         .join(format!("{}-{}-{id}", generation.count, generation.at_ms))
 }
 
-fn start_over(home: &Home, store: &PcStore, generation: &Generation) -> Result<(), String> {
-    let _left = Exclusive::try_take_within(&home.leaving_lock(), LEAVING_WAIT)?
-        .ok_or("the dotori before this one is still ending")?;
-    let _windows = Opener::Windows
-        .take_within(home, WINDOWS_WAIT)?
-        .ok_or("a window is still open")?;
+struct Closed {
+    _left: Exclusive,
+    _windows: Exclusive,
+}
+
+fn closed(home: &Home) -> Result<Closed, String> {
     let_go(&home.settings());
+    Ok(Closed {
+        _left: Exclusive::try_take_within(&home.leaving_lock(), LEAVING_WAIT)?
+            .ok_or("the dotori before this one is still ending")?,
+        _windows: Opener::Windows
+            .take_within(home, WINDOWS_WAIT)?
+            .ok_or("a window is still open")?,
+    })
+}
+
+fn start_over(home: &Home, store: &PcStore, generation: &Generation) -> Result<(), String> {
+    let _closed = closed(home)?;
     let aside = aside(home, generation);
+    set_aside(home, &aside)?;
+    keep_own_settings(home, &aside)?;
+    first_run::start_over(store, generation, now_ms())
+}
+
+fn set_aside(home: &Home, aside: &Path) -> Result<(), String> {
     let fail = |path: &Path, error: io::Error| format!("{}: {error}", path.display());
     for old in listed(&home.put_aside()).map_err(|error| fail(&home.put_aside(), error))? {
         if old != aside {
             fs::remove_dir_all(&old).map_err(|error| fail(&old, error))?;
         }
     }
-    only_the_user(&aside).map_err(|error| fail(&aside, error))?;
+    only_the_user(aside).map_err(|error| fail(aside, error))?;
     let data = home.data();
     for from in listed(&data).map_err(|error| fail(&data, error))? {
         let Some(name) = from.file_name().filter(|name| shared(home, name)) else {
@@ -142,8 +170,7 @@ fn start_over(home: &Home, store: &PcStore, generation: &Generation) -> Result<(
         };
         moved.map_err(|error| fail(&from, error))?;
     }
-    keep_own_settings(home, &aside)?;
-    first_run::start_over(store, generation, now_ms())
+    Ok(())
 }
 
 fn shared(home: &Home, name: &OsStr) -> bool {
@@ -232,16 +259,28 @@ fn drop_old(home: &Home, store: &PcStore, now_ms: i64) {
         if at.is_none_or(|at| now_ms.saturating_sub(at) < KEPT_FOR_MS) {
             return Ok(());
         }
-        let folder = home.put_aside();
-        match fs::remove_dir_all(&folder) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(format!("{}: {error}", folder.display()))
-            }
-            _ => store.nothing_put_aside(),
-        }
+        drop_whole(&home.put_aside())?;
+        store.nothing_put_aside()
     });
     if let Err(error) = dropped {
         eprintln!("dotori: what was set aside stays: {error}");
+    }
+}
+
+fn drop_whole(put_aside: &Path) -> Result<(), String> {
+    let fail = |path: &Path, error: io::Error| format!("{}: {error}", path.display());
+    let dropped = put_aside.join(DROPPED);
+    let mut asides = listed(put_aside).map_err(|error| fail(put_aside, error))?;
+    asides.sort_by_key(|aside| *aside != dropped);
+    for aside in asides {
+        if aside != dropped {
+            fs::rename(&aside, &dropped).map_err(|error| fail(&aside, error))?;
+        }
+        remove(&dropped).map_err(|error| fail(&dropped, error))?;
+    }
+    match fs::remove_dir(put_aside) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(fail(put_aside, error)),
+        _ => Ok(()),
     }
 }
 

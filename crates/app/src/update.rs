@@ -161,11 +161,7 @@ pub(crate) fn install(
         Err(error) => return Err(Unfetched::Failed(error)),
     };
     let handed = hand_over(home, program, &swap).and_then(|mut helper| {
-        let asked = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| error.to_string())
-            .and_then(|runtime| runtime.block_on(link::ask_to_quit(home)));
+        let asked = link::ask_to_quit_now(home);
         if asked.is_err() {
             let _ = helper.kill();
             let _ = helper.wait();

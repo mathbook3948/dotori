@@ -512,7 +512,7 @@ impl Hub {
         }
         self.known()
             .find(key)
-            .map(called)
+            .map(Peer::called)
             .unwrap_or_else(|| format!("PC {}", key.get(..6).unwrap_or(key)))
     }
 
@@ -716,7 +716,7 @@ impl Hub {
             .filter(|peer| !peer.window && peer.public_key != self.own)
             .map(|peer| KnownPc {
                 public_key: peer.public_key.clone(),
-                name: called(peer),
+                name: peer.called(),
                 address: peer.address.clone(),
             });
         let now = KnownPcs {
@@ -875,14 +875,6 @@ impl Hub {
                 cutting.send_replace(true);
                 false
             });
-    }
-}
-
-fn called(peer: &Peer) -> String {
-    if peer.name.trim().is_empty() {
-        format!("PC {}", peer.device.get(..6).unwrap_or(&peer.device))
-    } else {
-        peer.name.clone()
     }
 }
 

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 
+use crate::agent::cut::CLOSED_BEFORE;
 use crate::agent::cut::cut_off;
 use crate::agent::cut::owed;
 use crate::agent::event::Beside;
@@ -49,6 +50,8 @@ pub(crate) struct TopicState {
     pub(crate) running_beside: HashMap<ToolRunId, ToolCallId>,
     /// How many entries of `conversation` have already been handed to the record store.
     pub(crate) flushed: usize,
+    /// How many entries of `conversation` are of the past, so nothing they left open goes on.
+    pub(crate) settled: usize,
 }
 
 impl Default for TopicState {
@@ -63,6 +66,7 @@ impl Default for TopicState {
             check_in: None,
             running_beside: HashMap::new(),
             flushed: 0,
+            settled: 0,
         }
     }
 }
@@ -95,6 +99,10 @@ impl TopicState {
             _ => self.conversation.len(),
         }
     }
+
+    fn owed(&self, toolbox: &dyn Toolbox) -> bool {
+        owed(&self.conversation, self.settled, toolbox)
+    }
 }
 
 /// A turn that dotori's own timer began, not the owner.
@@ -110,6 +118,9 @@ pub(crate) enum CheckIn {
     /// It said or did something, so it is kept like any other turn. It began at `start`.
     Acting { start: usize },
 }
+
+/// How many entries of each topic's conversation are of the past.
+pub(crate) type Settled = BTreeMap<Option<String>, usize>;
 
 /// Everything the agent knows. Owned by the single consumer of the queue, so it needs no lock.
 pub(crate) struct AgentState {
@@ -134,11 +145,13 @@ impl AgentState {
     /// across all topics. The calls of a topic's last reply that have no result, whichever PC ran
     /// them, get one that says it is not known whether they were done, and the words held back
     /// beside them are told as not sent. Sub-sessions this PC started before stopping get a
-    /// stopped result.
+    /// stopped result. `settled` tells how many entries of each topic are of the past: what they
+    /// left open is closed and the model is not called for it.
     pub(crate) fn resume(
         wiring: Wiring,
         seen_capacity: NonZeroUsize,
         marked: Vec<(Option<String>, Entry, bool)>,
+        settled: &Settled,
         running: Vec<SubSessionSpec>,
         pc: Option<&str>,
         toolbox: &dyn Toolbox,
@@ -182,12 +195,18 @@ impl AgentState {
             }
             ts.conversation = entries.into_iter().map(|(entry, _)| entry).collect();
             ts.flushed = ts.conversation.len();
+            ts.settled = settled.get(&topic).copied().unwrap_or_default();
+            let why = if ts.settled == ts.conversation.len() {
+                CLOSED_BEFORE
+            } else {
+                CUT_OFF
+            };
             let cut = cut_off(&ts.conversation, toolbox);
             ts.conversation.extend(cut);
             for spec in delegated {
                 ts.conversation.push(Entry::SubSessionReturned {
                     spec,
-                    outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
+                    outcome: SubSessionOutcome::Failed(String::from(why)),
                     session: None,
                     files: ResultFiles::default(),
                     ran: None,
@@ -203,7 +222,7 @@ impl AgentState {
     pub(crate) fn owed(&self, toolbox: &dyn Toolbox) -> Vec<Option<String>> {
         self.topics
             .iter()
-            .filter(|(_, ts)| owed(&ts.conversation, toolbox))
+            .filter(|(_, ts)| ts.owed(toolbox))
             .map(|(topic, _)| topic.clone())
             .collect()
     }
@@ -214,7 +233,7 @@ impl AgentState {
         self.topics
             .iter()
             .map(|(topic, ts)| (Left::of(topic, ts, toolbox), ts))
-            .filter(|(left, ts)| left.waits_on_calls() || owed(&ts.conversation, toolbox))
+            .filter(|(left, ts)| left.waits_on_calls() || ts.owed(toolbox))
             .map(|(left, _)| left)
             .collect()
     }
@@ -230,7 +249,7 @@ impl AgentState {
         let ts = self.topic(topic)?;
         let tells = match ended {
             Ended::Call => true,
-            Ended::Delivery => owed(&ts.conversation, toolbox),
+            Ended::Delivery => ts.owed(toolbox),
         };
         tells.then(|| Left::of(topic, ts, toolbox))
     }
@@ -275,16 +294,19 @@ impl AgentState {
 /// The loaded entries without a message heard again. Two PCs that were apart can each hear the
 /// same message, such as one routine's run, and both records are kept once they link again. It is
 /// one message, so an answer to it on either PC is the answer, by the same rule that hears a
-/// redelivered message once while the assistant runs.
+/// redelivered message once while the assistant runs. Also gives how many of the entries of each
+/// topic's conversation are among the first `past` that were loaded.
 pub(crate) fn heard_once(
     marked: Vec<(Option<String>, Entry, bool)>,
+    past: usize,
     seen_capacity: NonZeroUsize,
-) -> Vec<(Option<String>, Entry, bool)> {
+) -> (Vec<(Option<String>, Entry, bool)>, Settled) {
     let mut seen = Seen::new(seen_capacity);
     let mut indices: HashMap<Option<String>, usize> = HashMap::new();
     let mut again: HashMap<Option<String>, Vec<usize>> = HashMap::new();
     let mut once = Vec::with_capacity(marked.len());
-    for (topic, mut entry, mine) in marked {
+    let mut settled = Settled::new();
+    for (at, (topic, mut entry, mine)) in marked.into_iter().enumerate() {
         let index = {
             let count = indices.entry(topic.clone()).or_insert(0);
             let current = *count;
@@ -308,9 +330,12 @@ pub(crate) fn heard_once(
             }
             _ => {}
         }
+        if at < past && !matches!(entry, Entry::Card(_) | Entry::Recalled { .. }) {
+            *settled.entry(topic.clone()).or_default() += 1;
+        }
         once.push((topic, entry, mine));
     }
-    once
+    (once, settled)
 }
 
 /// Whether the conversation is being summarized in the background. A restart starts `Idle`.

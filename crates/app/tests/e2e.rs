@@ -2603,10 +2603,13 @@ async fn a_backup_restored_on_one_pc_takes_the_place_of_what_the_others_hold() {
     turn_off(&mut off_runs).await;
     turn_off(&mut first_runs).await;
     let generation = r#"{"count":1,"at_ms":1700000000000,"id":"one"}"#;
-    std::fs::remove_dir_all(first.join("data")).expect("removed");
-    copy_folder(&backup, &first.join("data"));
-    keep(&first, "generation", generation);
+    copy_folder(&backup, &first.join("restoring").join("waits"));
+    keep(&first, "restoring", generation);
     first_runs.daemon = daemon(&first);
+    until("the PC the backup was restored on has it", || {
+        kept(&first, "generation").is_some_and(|held| held == generation)
+    })
+    .await;
 
     starts_over(&mut later_runs).await;
     until("the PC that ran has the restored data", || {
@@ -2643,7 +2646,7 @@ async fn a_backup_restored_on_one_pc_takes_the_place_of_what_the_others_hold() {
             .all(|home| kept(home, "first_run").as_deref() == Some("done"))
     })
     .await;
-    for home in [&later, &off] {
+    for home in [&first, &later, &off] {
         assert!(home.join("put-aside").exists());
     }
 

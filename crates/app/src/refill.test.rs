@@ -181,6 +181,22 @@ fn what_was_set_aside_goes_after_a_week() {
 }
 
 #[test]
+fn what_is_dropped_is_no_longer_what_was_set_aside() {
+    let home = pc_behind();
+    settle(&home).expect("settled");
+    let store = PcStore::new(&home);
+    let at = store.put_aside_at().expect("read").expect("set aside");
+    let aside = aside(&home, &restored());
+    assert!(aside.exists());
+    fs::rename(&aside, home.put_aside().join(DROPPED)).expect("cut off while dropping");
+
+    drop_old(&home, &store, at + KEPT_FOR_MS);
+
+    assert!(!home.put_aside().exists());
+    assert_eq!(store.put_aside_at(), Ok(None));
+}
+
+#[test]
 fn only_the_last_data_set_aside_is_kept() {
     let home = pc_behind();
     settle(&home).expect("settled");

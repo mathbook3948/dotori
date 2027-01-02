@@ -171,6 +171,7 @@ pub(crate) struct SettingsView {
     dressing: bool,
     browsing: Option<Task<()>>,
     backup: backup::Backup,
+    restore: restore::Restore,
     note: Option<Note>,
     gaps: Vec<Gap>,
     look_saving: Option<Task<()>>,
@@ -376,6 +377,7 @@ impl SettingsView {
         let kept = vault.names().unwrap_or_default();
         let sites = accounts::sites(&vault).unwrap_or_default();
         let named = secrets::named(&vault).unwrap_or_default();
+        let restore = restore::Restore::new(&home, cx);
         let connector_states = connector_states::read(&PcStore::new(&home));
         let channel_states = channel_states::read(&PcStore::new(&home));
         let script_connectors = crate::script_connectors::ScriptConnectors::of(&home);
@@ -582,6 +584,7 @@ impl SettingsView {
             dressing: false,
             browsing: None,
             backup: backup::Backup::new(cx),
+            restore,
             note: None,
             gaps: Vec::new(),
             look_saving: None,
@@ -914,6 +917,7 @@ impl Render for SettingsView {
                     ),
             )
             .children(self.backup_modal(&theme, window, cx))
+            .children(self.restore_modal(&theme, window, cx))
             .children(
                 self.asked(cx)
                     .map(|ask| div().absolute().inset_0().child(ask.render(window, &theme))),
@@ -1028,6 +1032,7 @@ mod onboarding;
 mod page;
 mod picker;
 mod providers;
+mod restore;
 mod saving;
 mod search;
 mod sections;

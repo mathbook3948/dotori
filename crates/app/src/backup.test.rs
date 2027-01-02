@@ -18,13 +18,13 @@ use crate::topics::Topics;
 const TOKEN: &str = "made-up-token-of-the-test";
 const WORDS: &str = "sailing at noon";
 
-struct Pc {
-    home: Home,
-    folder: PathBuf,
+pub(super) struct Pc {
+    pub(super) home: Home,
+    pub(super) folder: PathBuf,
 }
 
 impl Pc {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let folder = dotori_testing::folder("backup");
         let home = Home::closed(folder.join("home")).expect("a home");
         let pc = Self { home, folder };
@@ -54,19 +54,19 @@ impl Pc {
         pc
     }
 
-    fn file(&self, name: &str, text: &str) {
+    pub(super) fn file(&self, name: &str, text: &str) {
         let path = self.home.settings().with_file_name("").join(name);
         fs::create_dir_all(path.parent().expect("a folder")).expect("made");
         fs::write(path, text).expect("written");
     }
 
-    fn record(&self, year: &str, words: &str) {
+    pub(super) fn record(&self, year: &str, words: &str) {
         fs::create_dir_all(self.home.record()).expect("made");
         let record =
             Connection::open(self.home.record().join(format!("{year}.sqlite3"))).expect("a record");
         record
             .execute_batch(
-                "PRAGMA journal_mode = WAL; PRAGMA user_version = 7; \
+                "PRAGMA journal_mode = WAL; PRAGMA user_version = 3; \
                  CREATE TABLE records (text TEXT NOT NULL);",
             )
             .expect("a table");
@@ -75,7 +75,7 @@ impl Pc {
             .expect("said");
     }
 
-    fn memory(&self) -> std::sync::Arc<Memory> {
+    pub(super) fn memory(&self) -> std::sync::Arc<Memory> {
         Memory::read_only(MemoryConfig {
             record: self.home.record(),
             graph: self.home.graph(),
@@ -86,7 +86,7 @@ impl Pc {
         })
     }
 
-    fn export(&self, password: Option<&str>) -> Vec<u8> {
+    pub(super) fn export(&self, password: Option<&str>) -> Vec<u8> {
         let to = self.folder.join("backup.zip");
         export(
             &self.home,
@@ -189,7 +189,7 @@ fn a_record_still_open_in_dotori_goes_in_with_its_last_words_and_its_format() {
     let format: i64 = copy
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("a format");
-    assert_eq!(format, 7);
+    assert_eq!(format, 3);
 }
 
 #[test]

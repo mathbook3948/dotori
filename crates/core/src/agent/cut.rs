@@ -114,17 +114,20 @@ fn running_beside(conversation: &[Entry]) -> Vec<ToolCallId> {
 }
 
 /// Whether the last turn stopped before the model had its say, by the same rule that calls the
-/// model again while the agent runs.
-pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
+/// model again while the agent runs. What the first `settled` entries left open is over and owes
+/// nothing.
+pub(crate) fn owed(conversation: &[Entry], settled: usize, toolbox: &dyn Toolbox) -> bool {
     let reply = last_reply(conversation);
     let since = reply.map_or(0, |(index, _, _)| index + 1);
-    for entry in conversation[since..].iter().rev() {
+    let settled = settled.min(conversation.len());
+    for entry in conversation[since.max(settled)..].iter().rev() {
         let owed = match entry {
             Entry::Heard { .. } | Entry::SubSessionAway { .. } | Entry::Unsent { .. } => true,
             Entry::ModelFailed { .. } => return false,
             Entry::DeliveryFailed { detail, .. } => detail == MOVED,
             Entry::SubSessionReturned { outcome, .. } => !closed_before(outcome),
             Entry::ToolReturned { call, result } => made(conversation, call)
+                .filter(|(index, _)| *index >= settled)
                 .filter(|(index, _)| {
                     reply.is_some_and(|(last, _, _)| *index == last)
                         || (!is_cut_off(result) && came_late(conversation, call))
@@ -139,13 +142,14 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
             return true;
         }
     }
+    let reply = reply.filter(|(index, _, _)| *index >= settled);
     if reply
         .is_some_and(|(index, ..)| matches!(conversation[index], Entry::Acted { more: true, .. }))
     {
         return true;
     }
     reply.is_some_and(|(index, _, answered)| {
-        conversation[answered.min(index)..index]
+        conversation[answered.max(settled).min(index)..index]
             .iter()
             .any(|entry| {
                 matches!(
@@ -158,7 +162,8 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
     })
 }
 
-const CLOSED_BEFORE: &str = "stopped by a restart";
+/// Why a job that no turn goes on after ended.
+pub(crate) const CLOSED_BEFORE: &str = "stopped by a restart";
 const JOBS_CLOSED_BEFORE: [&str; 2] = [
     CLOSED_BEFORE,
     "stopped: the main session stopped running on this PC",

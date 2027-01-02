@@ -291,6 +291,9 @@ fn remove(ts: &mut TopicState, index: usize) {
     {
         *start -= 1;
     }
+    if ts.settled > index {
+        ts.settled -= 1;
+    }
     for entry in &mut ts.conversation[index..] {
         if let Entry::Acted { answered, .. } = entry
             && *answered > index
@@ -795,7 +798,7 @@ fn await_ends(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
         return Vec::new();
     }
     let ts = state.topic_mut(topic);
-    left_running(&ts.conversation)
+    left_running(&ts.conversation[ts.settled..])
         .into_iter()
         .filter(|(call, _)| ts.awaited.insert(call.clone()))
         .map(|(call, running)| Effect::AwaitEnd {

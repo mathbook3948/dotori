@@ -32,6 +32,8 @@ impl AssetSource for Assets {
             SharedString::new_static(LOCK_ICON),
             SharedString::new_static(TRASH_ICON),
             SharedString::new_static(UNDO_ICON),
+            SharedString::new_static(IMPORT_ICON),
+            SharedString::new_static(EXPORT_ICON),
             SharedString::new_static(STOP_ICON),
             SharedString::new_static(PENCIL_ICON),
             SharedString::new_static(CHECK_ICON),
@@ -230,6 +232,10 @@ pub(crate) const COPY_ICON: &str = "icons/copy.svg";
 pub(crate) const FILE_ICON: &str = "icons/file.svg";
 /// A box with an arrow leaving it, on a button that opens an address in the browser.
 pub(crate) const OPEN_ICON: &str = "icons/open.svg";
+/// An arrow going down into a tray, on a button that brings a file in.
+pub(crate) const IMPORT_ICON: &str = "icons/import.svg";
+/// An arrow going up out of a tray, on a button that puts a file out.
+pub(crate) const EXPORT_ICON: &str = "icons/export.svg";
 /// A circle with an i in it, for the about page.
 pub(crate) const INFO_ICON: &str = "icons/info.svg";
 /// An open eye, on a password field that shows dots, to show what was typed.
@@ -287,7 +293,7 @@ pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
 /// A microphone, for the composer's button that writes down what the owner says.
 pub(crate) const MIC_ICON: &str = "icons/mic.svg";
-const ICONS: [(&str, &str); 79] = [
+const ICONS: [(&str, &str); 81] = [
     (
         MIC_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>"#,
@@ -411,6 +417,14 @@ const ICONS: [(&str, &str); 79] = [
     (
         OPEN_ICON,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.5h5.5V10"/><path d="M19.5 4.5 11 13"/><path d="M17.5 13.5v4a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h4"/></svg>"##,
+    ),
+    (
+        IMPORT_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 15v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V15"/><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/></svg>"#,
+    ),
+    (
+        EXPORT_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 15v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V15"/><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/></svg>"#,
     ),
     (
         COPY_ICON,

@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::UNIX_EPOCH;
 
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -232,7 +233,7 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
 /// through it. An install with a model key from before first run was kept counts as done. It links
 /// with the other PCs before it waits. A PC that joined another serves at once, without a model
 /// until it takes the model and its key from there. It quits by itself once another PC restored a
-/// backup, and says that dotori is to start again.
+/// backup, and says that dotori is to start again, as when a window unpacked one here.
 pub(crate) async fn serve(
     home: Home,
     lock: Exclusive,
@@ -241,8 +242,10 @@ pub(crate) async fn serve(
     quit: impl Future<Output = ()>,
 ) -> Result<After, String> {
     let again = AtomicBool::new(false);
+    let store = PcStore::new(&home);
     serve_until(home, lock, onboard, ready, quit, &again).await?;
-    Ok(if again.load(Ordering::SeqCst) {
+    let restores = matches!(store.restoring(), Ok(Some(_)));
+    Ok(if again.load(Ordering::SeqCst) || restores {
         After::StartsAgain
     } else {
         After::Ends
@@ -385,7 +388,7 @@ async fn serve_until(
     let records = open_record(&home)?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let returns = records.clone();
-    let before = Arc::new(Recorded::new(records.clone()));
+    let before = Arc::new(Recorded::new(records.clone(), store.lives_since()));
     let turn = Arc::default();
     let routines = Routines::of(&home);
     let skills = Skills::of(&home);
@@ -1111,6 +1114,7 @@ async fn serve_until(
         tokio::spawn(jobs::tell_browser_shown(linked, browsers.shown(), app));
     }
     let turn = Turn {
+        lives_since: store.lives_since(),
         outbound,
         own_work,
         app: Arc::clone(&app),
@@ -1144,6 +1148,10 @@ async fn serve_until(
         seen_capacity: SEEN,
         tool_timeout: TOOL_TIMEOUT,
         gather_for: gather_for(),
+        past_until: u64::try_from(store.lives_since())
+            .ok()
+            .filter(|since| *since > 0)
+            .map(|since| UNIX_EPOCH + Duration::from_millis(since)),
     };
     store.open_door(&screen_door)?;
     store.open_door(&door)?;

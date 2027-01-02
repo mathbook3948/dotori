@@ -106,3 +106,78 @@ fn each_lock_has_a_key_of_its_own_that_only_its_password_makes() {
     assert!(key_of("paper lantern", &about) == key);
     assert!(key_of("paper lanterns", &about) != key);
 }
+
+#[test]
+fn a_sealed_stream_is_read_from_anywhere_in_it() {
+    let key = Secret::new([7; KEY_BYTES]);
+    for length in [0, 1, CHUNK - 1, CHUNK, CHUNK + 1, 3 * CHUNK] {
+        let bytes = patterned(length);
+        let mut file = vec![9; 11];
+        let sealed = sealed(&key, &bytes, 10_000);
+        file.extend(&sealed);
+        file.extend([9; 40]);
+        let open = |key: &Secret<Key>, header: &[u8], length: usize| {
+            let from = io::Cursor::new(file.clone());
+            Opening::new(key, header.to_vec(), from, 11, length as u64).expect("read")
+        };
+        let mut opening = open(&key, HEADER, sealed.len()).expect("the key opens it");
+        let mut found = Vec::new();
+        opening.read_to_end(&mut found).expect("read");
+        assert!(found == bytes, "{length} bytes");
+
+        for from in [length / 2, length.saturating_sub(3)] {
+            opening.seek(SeekFrom::Start(from as u64)).expect("moved");
+            found.clear();
+            opening.read_to_end(&mut found).expect("read");
+            assert!(found == bytes[from..], "{length} bytes from {from}");
+        }
+        assert!(open(&Secret::new([8; KEY_BYTES]), HEADER, sealed.len()).is_none());
+        assert!(open(&key, b"another header", sealed.len()).is_none());
+        assert!(open(&key, HEADER, sealed.len() - 1).is_none());
+        assert!(open(&key, HEADER, usize::MAX >> 1).is_none());
+    }
+}
+
+#[test]
+fn a_part_changed_in_the_middle_is_never_given() {
+    let key = Secret::new([7; KEY_BYTES]);
+    let mut whole = sealed(&key, &patterned(3 * CHUNK), CHUNK);
+    whole[PREFIX_BYTES + CHUNK + TAG_BYTES + 5] ^= 1;
+    let length = whole.len() as u64;
+    let mut opening = Opening::new(&key, HEADER.to_vec(), io::Cursor::new(whole), 0, length)
+        .expect("read")
+        .expect("its last part is whole");
+    let mut found = Vec::new();
+    assert!(opening.read_to_end(&mut found).is_err());
+    assert_eq!(found.len(), CHUNK);
+}
+
+#[test]
+fn a_lock_that_asks_for_too_much_work_is_refused() {
+    let password = Secret::from("paper lantern");
+    let (lock, made) = Lock::new(&password).expect("locked");
+    assert!(lock.key(&password).expect("the same work") == made);
+    for harmful in [
+        Lock {
+            memory_kib: u32::MAX,
+            ..again(&lock)
+        },
+        Lock {
+            passes: u32::MAX,
+            ..again(&lock)
+        },
+        Lock {
+            lanes: 1 << 20,
+            ..again(&lock)
+        },
+    ] {
+        assert!(harmful.key(&password).is_err());
+    }
+}
+
+fn again(lock: &Lock) -> Lock {
+    Lock {
+        salt: lock.salt.clone(),
+        ..*lock
+    }
+}

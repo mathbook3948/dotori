@@ -129,17 +129,25 @@ impl Agent {
             .await
             .unwrap_or_else(|detail| Err(RecordError { detail }))
             .map_err(SpawnError::Load)?;
-        let marked = heard_once(
+        let past = config.past_until.map_or(0, |until| {
+            records
+                .iter()
+                .rposition(|marked| marked.record.at < until)
+                .map_or(0, |last| last + 1)
+        });
+        let (marked, settled) = heard_once(
             records
                 .into_iter()
                 .map(|marked| (marked.record.topic, marked.record.entry, marked.here))
                 .collect(),
+            past,
             config.seen_capacity,
         );
         let mut state = AgentState::resume(
             wiring,
             config.seen_capacity,
             marked,
+            &settled,
             running,
             pc.as_deref(),
             ports.toolbox.as_ref(),

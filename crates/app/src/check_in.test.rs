@@ -69,6 +69,7 @@ fn checks(took: Option<i64>) -> CheckInChannel {
         Arc::default(),
         Topics::new(folder.join("topics.sqlite3")),
         Arc::new(Took(took)),
+        0,
     )
 }
 
@@ -128,6 +129,22 @@ fn a_look_comes_four_hours_after_the_last_one_and_the_first_only_starts_the_coun
     );
     assert!(!is_due(&checks, at(12, 59)));
     assert!(is_due(&checks, at(13, 0)));
+}
+
+#[test]
+fn a_restored_backup_starts_the_count_again() {
+    let restored = at(12, 0).as_millisecond();
+    let checks = CheckInChannel {
+        lives_since: restored,
+        ..checks(None)
+    };
+    checks.talk.follow(&heard("app", None, at(8, 0)));
+    let last = at(8, 0).as_millisecond();
+    checks.routines.set_checked_in(last).expect("kept");
+
+    assert!(!is_due(&checks, at(15, 59)));
+    let due = checks.due(&seoul(), at(16, 0)).expect("read");
+    assert_eq!(due.map(|due| due.last), Some(restored));
 }
 
 #[test]
@@ -416,6 +433,7 @@ impl Running {
                 seen_capacity: one(8),
                 tool_timeout: Duration::from_secs(5),
                 gather_for: Duration::ZERO,
+                past_until: None,
             },
             Ports {
                 app: Arc::new(Window {

@@ -273,6 +273,11 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (settings.account_signed_in_with)("ChatGPT"),
         ),
         ("settings.name_too_long", (settings.name_too_long)(20)),
+        ("settings.restore_ask", (settings.restore_ask)("15:20")),
+        (
+            "settings.restore_replaces",
+            (settings.restore_replaces)("study, laptop"),
+        ),
         (
             "settings.backup_made",
             (settings.backup_made)("/home/sora/backup.zip"),

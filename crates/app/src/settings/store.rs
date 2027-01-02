@@ -143,6 +143,12 @@ fn with<T>(
 
 const UPGRADES: &[versioned::Upgrade<'static>] = &[&chosen_asks, &shared_chat_agent];
 
+/// The latest format of the file of settings this dotori reads.
+#[cfg(feature = "window")]
+pub(crate) fn format() -> i64 {
+    versioned::format(UPGRADES)
+}
+
 fn open(path: &Path) -> Result<Connection, String> {
     versioned::open(path, "", SCHEMA, UPGRADES)
 }
@@ -370,7 +376,6 @@ fn stamp_connectors(
 
 /// Takes everything that belongs to this PC alone out of the settings file at `path`, which
 /// should be a copy: the parts the PCs do not share, and the connectors that stay on one PC.
-#[cfg(feature = "window")]
 pub(crate) fn leave_only_shared(path: &Path) -> Result<(), String> {
     leave_only(path, true)
 }
@@ -424,6 +429,107 @@ fn leave_only(path: &Path, shared: bool) -> Result<(), String> {
     })
     .and_then(|()| connection.execute_batch("PRAGMA journal_mode = DELETE; VACUUM"))
     .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Makes the settings file at `path` hold what the PCs share as it holds it now, and what belongs
+/// to one PC alone as the file at `own` holds it.
+pub(crate) fn take_own_of(path: &Path, own: &Path) -> Result<(), String> {
+    leave_only(path, true)?;
+    let (parts, times) = {
+        let connection = open(own)?;
+        rows::<String>(&connection, "parts", "value")
+            .and_then(|parts| Ok((parts, rows::<i64>(&connection, "part_times", "changed_ms")?)))
+            .map_err(|error| format!("{}: {error}", own.display()))?
+    };
+    let listed = |value: Option<&String>| -> Result<Vec<RelaySettings>, String> {
+        value.map_or_else(
+            || Ok(Vec::new()),
+            |value| serde_json::from_str(value).map_err(|error| error.to_string()),
+        )
+    };
+    let owned: Vec<RelaySettings> = listed(parts.get(CONNECTORS))?
+        .into_iter()
+        .filter(|connector| !connector.shared())
+        .collect();
+    change_closed(path, |connection| {
+        let ours = rows::<String>(connection, "parts", "value")?;
+        let mut connectors = listed(ours.get(CONNECTORS)).map_err(unreadable)?;
+        connectors.retain(|shared| !owned.iter().any(|own| own.name == shared.name));
+        connectors.extend(owned);
+        connection.execute(
+            "INSERT OR REPLACE INTO parts (name, value) VALUES (?1, ?2)",
+            params![CONNECTORS, serde_json::json!(connectors).to_string()],
+        )?;
+        for (name, value) in &parts {
+            if name != CONNECTORS && !SHARED_PARTS.contains(&name.as_str()) {
+                connection.execute(
+                    "INSERT OR REPLACE INTO parts (name, value) VALUES (?1, ?2)",
+                    params![name, value],
+                )?;
+            }
+        }
+        for (name, time) in &times {
+            if connector_of_time(name).is_none() && !SHARED_PARTS.contains(&name.as_str()) {
+                keep_time(connection, name, *time)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Gives every part the PCs share that the settings file at `path` holds with no time the time
+/// `at`, as a PC takes only what has one.
+#[cfg(feature = "window")]
+pub(crate) fn time_shared(path: &Path, at: i64) -> Result<(), String> {
+    change_closed(path, |connection| {
+        let parts = rows::<String>(connection, "parts", "value")?;
+        let times = rows::<i64>(connection, "part_times", "changed_ms")?;
+        let connectors: Vec<RelaySettings> = parts
+            .get(CONNECTORS)
+            .map(|found| serde_json::from_str(found))
+            .transpose()
+            .map_err(|error| unreadable(error.to_string()))?
+            .unwrap_or_default();
+        let named = parts
+            .keys()
+            .filter(|name| SHARED_PARTS.contains(&name.as_str()))
+            .cloned()
+            .chain(
+                connectors
+                    .iter()
+                    .filter(|connector| connector.shared())
+                    .map(|connector| connector_time(&connector.name)),
+            );
+        for name in named {
+            if times.get(&name).is_none_or(|time| *time <= 0) {
+                keep_time(connection, &name, at)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn change_closed(
+    path: &Path,
+    work: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+) -> Result<(), String> {
+    immediate(&open(path)?, |connection| work(connection))
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn unreadable(error: String) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(error.into())
+}
+
+fn rows<T: rusqlite::types::FromSql>(
+    connection: &Connection,
+    table: &str,
+    column: &str,
+) -> rusqlite::Result<BTreeMap<String, T>> {
+    connection
+        .prepare(&format!("SELECT name, {column} FROM {table}"))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect()
 }
 
 fn unchosen(name: &str, value: Option<&Value>) -> bool {

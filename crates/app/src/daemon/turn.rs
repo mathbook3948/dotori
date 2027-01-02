@@ -67,6 +67,7 @@ pub(super) struct Turn {
     pub(super) checks: Arc<dyn CheckToolbox>,
     pub(super) runs: Arc<dyn RunRecord>,
     pub(super) returns: SqliteStore,
+    pub(super) lives_since: i64,
     pub(super) decision: Arc<DecisionChannel>,
     pub(super) topic_channel: Arc<TopicChannel>,
     pub(super) records: Arc<dyn RecordStore>,
@@ -105,6 +106,7 @@ impl Turn {
                     self.slots.all(),
                     Arc::clone(&self.app) as Arc<dyn AppWindow>,
                     KnownRuns {
+                        lives_since: self.lives_since,
                         record: Arc::clone(&self.runs),
                         elsewhere: Arc::new(OtherPcs {
                             linked: self.linked.clone(),
@@ -126,6 +128,7 @@ impl Turn {
                     linked: self.linked.clone(),
                     routines: Arc::clone(&self.routines),
                 }),
+                self.lives_since,
             )) as Arc<dyn Channel>,
             false,
         ));

@@ -20,6 +20,9 @@ const GENERATION: &str = "generation";
 const BEHIND: &str = "behind";
 const REFILLING: &str = "refilling";
 const PUT_ASIDE: &str = "put_aside_ms";
+const RESTORING: &str = "restoring";
+const RESTORED: &str = "restored_here";
+const RESTORE_FAILED: &str = "restore_failed";
 
 /// A later generation that this PC starts over for when dotori starts next.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,12 +124,94 @@ impl PcStore {
                 write(connection, FIRST_RUN, first_run)?;
                 write(connection, PUT_ASIDE, &now_ms.to_string())?;
                 forget(connection, BEHIND)?;
+                forget(connection, RESTORED)?;
                 forget(connection, DEVICE)?;
                 connection.execute("DELETE FROM footprints", [])?;
                 connection.execute("DELETE FROM footprint_reads", [])?;
                 Ok(())
             })
         })
+    }
+
+    /// Keeps that the unpacked backup takes the place of this PC's data at the next start, as a
+    /// generation later than every one this PC knows of.
+    #[cfg(any(feature = "window", test))]
+    pub(crate) fn keep_restoring(&self, id: &str, now_ms: i64) -> Result<(), String> {
+        let later = self
+            .behind()
+            .ok()
+            .flatten()
+            .map_or(0, |behind| behind.generation.count);
+        let generation = Generation {
+            count: self.held_generation()?.count.max(later) + 1,
+            at_ms: now_ms,
+            id: id.to_owned(),
+        };
+        let text = written(&generation)?;
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                write(connection, RESTORING, &text)?;
+                forget(connection, RESTORE_FAILED)
+            })
+        })
+    }
+
+    /// The generation the unpacked backup becomes at the next start, if one waits.
+    pub(crate) fn restoring(&self) -> Result<Option<Generation>, String> {
+        self.kept(RESTORING)?
+            .map(|text| parsed(Some(text)))
+            .transpose()
+    }
+
+    /// Keeps that no unpacked backup waits any more, and that this PC's data stayed as it was.
+    pub(crate) fn not_restored(&self) -> Result<(), String> {
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                forget(connection, RESTORING)?;
+                write(connection, RESTORE_FAILED, "on")
+            })
+        })
+    }
+
+    /// Whether the last restore here left this PC's data as it was.
+    #[cfg(any(feature = "window", test))]
+    pub(crate) fn restore_failed(&self) -> bool {
+        self.kept(RESTORE_FAILED).is_ok_and(|kept| kept.is_some())
+    }
+
+    /// Keeps that this PC holds the restored data as `generation`, and that what it held before is
+    /// set aside. A PC that had not taken all its data yet held nothing worth going back to.
+    pub(crate) fn restored(&self, generation: &Generation, now_ms: i64) -> Result<(), String> {
+        let text = written(generation)?;
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                if read(connection, REFILLING)?.is_none() {
+                    write(connection, RESTORED, "on")?;
+                }
+                write(connection, GENERATION, &text)?;
+                write(connection, PUT_ASIDE, &now_ms.to_string())?;
+                for key in [RESTORING, RESTORE_FAILED, REFILLING, BEHIND] {
+                    forget(connection, key)?;
+                }
+                connection.execute("DELETE FROM footprints", [])?;
+                connection.execute("DELETE FROM footprint_reads", [])?;
+                Ok(())
+            })
+        })
+    }
+
+    /// When this PC set aside what it held before a backup was restored here, while it keeps that.
+    #[cfg(any(feature = "window", test))]
+    pub(crate) fn restored_at(&self) -> Option<i64> {
+        self.kept(RESTORED).ok().flatten()?;
+        self.put_aside_at().ok().flatten()
+    }
+
+    /// Since when the data this PC holds lives on, in milliseconds since the Unix epoch: when the
+    /// backup it comes from was restored. What it says from before then is of the past.
+    pub(crate) fn lives_since(&self) -> i64 {
+        self.held_generation()
+            .map_or(0, |generation| generation.at_ms)
     }
 
     /// Whether this PC has yet to take the data of its generation from the others. Until then it

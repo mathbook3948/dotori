@@ -191,7 +191,8 @@ fn page_address(source: &str, tag: &str) -> Option<String> {
     ))
 }
 
-fn numbers(version: &str) -> Option<Vec<u64>> {
+/// The numbers of a version, such as `v0.1.2`, in order.
+pub(crate) fn numbers(version: &str) -> Option<Vec<u64>> {
     let version = version.strip_prefix('v').unwrap_or(version);
     let core = version.split(['-', '+']).next()?;
     core.split('.').map(|part| part.parse().ok()).collect()

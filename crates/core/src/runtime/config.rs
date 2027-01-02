@@ -5,6 +5,7 @@ use std::fmt;
 use std::iter;
 use std::num::NonZeroUsize;
 use std::time::Duration;
+use std::time::SystemTime;
 
 use crate::channel::Channel;
 use crate::id::ChannelId;
@@ -18,6 +19,9 @@ pub struct AgentConfig {
     pub tool_timeout: Duration,
     /// How long the agent waits for more owner messages before it calls the model.
     pub gather_for: Duration,
+    /// Turns and jobs recorded before this are of the past: one that was cut off is closed, not
+    /// gone on with.
+    pub past_until: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

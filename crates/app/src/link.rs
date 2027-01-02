@@ -244,10 +244,7 @@ async fn session(
     }
 }
 
-/// Asks the running dotori to quit over a connection of its own, as an update does once the new
-/// version waits to go in, and waits until dotori says it quits. Fails when dotori is not
-/// running, runs another build, or does not take the ask in time.
-pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
+async fn ask_to_quit(home: &Home) -> Result<(), String> {
     if !Exclusive::held(&home.lock())? {
         return Err(String::from(NOT_RUNNING));
     }
@@ -274,6 +271,17 @@ pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
         Ok(ToWindow::Quitting) => Ok(()),
         _ => Err(String::from(DID_NOT_QUIT)),
     }
+}
+
+/// Asks the running dotori to quit over a connection of its own, as an update does once the new
+/// version waits to go in, and blocks until dotori says it quits. Fails when dotori is not
+/// running, runs another build, or does not take the ask in time.
+pub(crate) fn ask_to_quit_now(home: &Home) -> Result<(), String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?
+        .block_on(ask_to_quit(home))
 }
 
 async fn greet(
